@@ -1314,7 +1314,7 @@ class DashboardScreen(Screen):
         self.header.add_widget(user_badge)
             
         self.outer.add_widget(self.header)
-        menu = ['HOME', 'STUDENT REGISTRATION', 'STUDENT ATTENDANCE', 'MARKS ENTRY', 'RESULTS', 'HEIGHT & WEIGHT', 'D.B.T.', 'MDM', 'STAFF DETAIL', 'S.M.C. MEMBERS', 'COOK DETAILS', 'GRANT DETAILS', 'TRANSFER CERTIFICATE', 'PHOTO GALLERY', 'GOOGLE DRIVE SYNC', 'LOGOUT']
+        menu = ['HOME', 'STUDENT REGISTRATION', 'STUDENT ATTENDANCE', 'MARKS ENTRY', 'RESULTS', 'HEIGHT & WEIGHT', 'D.B.T.', 'MDM', 'STAFF DETAIL', 'S.M.C. MEMBERS', 'COOK DETAILS', 'GRANT DETAILS', 'TRANSFER CERTIFICATE', 'PHOTO GALLERY', 'GOOGLE DRIVE SYNC', 'BACKUP DATA', 'RESTORE DATA', 'LOGOUT']
 
         if is_mob:
             # मोबाइल Portrait मोड: ऊपर क्षैतिज स्क्रॉल मेनू बार + नीचे 100% फुल पेज
@@ -1721,6 +1721,8 @@ class DashboardScreen(Screen):
         elif instance.text == 'RESULTS': self.open_results_search_popup(None)
         elif instance.text == 'PHOTO GALLERY': self.load_photo_gallery_view()
         elif instance.text == 'GOOGLE DRIVE SYNC': self.open_google_drive_sync_popup()
+        elif instance.text == 'BACKUP DATA': self.action_backup_all_data()
+        elif instance.text == 'RESTORE DATA': self.action_restore_all_data()
         else:
             self.content_area.clear_widgets()
             with self.content_area.canvas.before: 
@@ -2742,11 +2744,11 @@ class DashboardScreen(Screen):
                 alert_pop.open()
             
             try:
-                df = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_students = self._get_fast_excel_records(EXCEL_FILE)
                 matches = []
                 q_sr = query.replace('.0', '').strip()
 
-                for r_idx, r_item in df.iterrows():
+                for r_idx, r_item in enumerate(all_students):
                     r_name = str(r_item.get('NAME', '')).strip().lower()
                     r_sr = str(r_item.get('SR NO', '')).strip().replace('.0', '').lower()
                     if r_sr == q_sr or (query and query in r_name):
@@ -2757,10 +2759,11 @@ class DashboardScreen(Screen):
                     return
 
                 close_popup_and_clean_hook(None)
+                excel_cols = list(all_students[0].keys()) if all_students else []
 
                 # यदि केवल 1 छात्र मिला है तो सीधे लोड करें
                 if len(matches) == 1:
-                    _load_selected_student(matches[0][1], matches[0][0], df.columns)
+                    _load_selected_student(matches[0][1], matches[0][0], excel_cols)
                     return
 
                 # एक ही नाम के एक से अधिक छात्र होने पर चयन सूची दिखाएं
@@ -2816,7 +2819,7 @@ class DashboardScreen(Screen):
 
                     def _on_pick_st(b_inst, sel_r=m_row, sel_i=m_idx):
                         pop_sel.dismiss()
-                        _load_selected_student(sel_r, sel_i, df.columns)
+                        _load_selected_student(sel_r, sel_i, excel_cols)
 
                     btn_item.bind(on_press=_on_pick_st)
                     list_grid.add_widget(btn_item)
@@ -3092,18 +3095,138 @@ class DashboardScreen(Screen):
         self.dbt_tab_index = 0
         self.refresh_dbt_grid()
 
+    # ⚡ [SUPER-FAST RAM CACHE ENGINE]: Excel फाइल को बार-बार पढ़ने से बचाने के लिए
+    def _get_fast_excel_records(self, file_path):
+        import os, openpyxl
+        if not os.path.exists(file_path):
+            return []
+        
+        if not hasattr(self, '_excel_ram_cache'):
+            self._excel_ram_cache = {}
+            
+        current_mtime = os.path.getmtime(file_path)
+        cached_entry = self._excel_ram_cache.get(file_path)
+        
+        # यदि फ़ाइल में कोई बदलाव नहीं हुआ है, तो सीधे RAM से डेटा दें (0.001 सेकंड में!)
+        if cached_entry and cached_entry['mtime'] == current_mtime:
+            return cached_entry['records']
+            
+        # केवल फ़ाइल बदलने पर ही openpyxl से तेज़ रीडिंग करें
+        records = []
+        try:
+            wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
+            ws = wb.active
+            rows_iter = ws.iter_rows(values_only=True)
+            headers = next(rows_iter, None)
+            if headers:
+                clean_headers = [str(h).strip() if h is not None else f"COL_{i}" for i, h in enumerate(headers)]
+                for row_vals in rows_iter:
+                    row_dict = {}
+                    for idx, val in enumerate(row_vals):
+                        if idx < len(clean_headers):
+                            s_val = "" if val is None else str(val).strip()
+                            if s_val.endswith('.0'):
+                                s_val = s_val[:-2]
+                            row_dict[clean_headers[idx]] = s_val
+                    records.append(row_dict)
+            wb.close()
+            self._excel_ram_cache[file_path] = {'mtime': current_mtime, 'records': records}
+        except Exception as e:
+            print("Fast Cache Read Error:", str(e))
+        return records
+
     def _get_tc_issued_sr_set(self):
         tc_srs = set()
-        if os.path.exists('TC_Database.xlsx'):
-            try:
-                df_tc = pd.read_excel('TC_Database.xlsx', dtype=str)
-                for _, r_t in df_tc.iterrows():
-                    s_val = str(r_t.get('ADMISSION NUMBER (SR NO)', '')).strip().split('.')[0].strip()
-                    if s_val and s_val.lower() not in ['nan', 'none']:
-                        tc_srs.add(s_val.lstrip('0') or '0')
-            except Exception:
-                pass
+        tc_rows = self._get_fast_excel_records('TC_Database.xlsx')
+        for r_t in tc_rows:
+            s_val = str(r_t.get('ADMISSION NUMBER (SR NO)', '')).strip().split('.')[0].strip()
+            if s_val and s_val.lower() not in ['nan', 'none']:
+                tc_srs.add(s_val.lstrip('0') or '0')
         return tc_srs
+
+    # 💾 [ONE-CLICK BACKUP ENGINE]: सभी Excel फ़ाइलों और फ़ोटो को Download फ़ोल्डर में सेव करना
+    def action_backup_all_data(self, instance=None):
+        import os, shutil
+        from datetime import datetime
+
+        # मोबाइल और कंप्यूटर दोनों के लिए Download फ़ोल्डर का सही पाथ
+        if kivy_platform == 'android':
+            base_dl = '/storage/emulated/0/Download'
+        else:
+            base_dl = os.path.join(os.path.expanduser('~'), 'Downloads')
+
+        backup_dir = os.path.join(base_dl, 'Panauta_School_Backup')
+        try:
+            os.makedirs(backup_dir, exist_ok=True)
+            copied_files = []
+
+            # 1. सभी Excel (.xlsx) डेटाबेस फ़ाइलें कॉपी करना
+            for fname in os.listdir(os.getcwd()):
+                if fname.lower().endswith('.xlsx'):
+                    src_f = os.path.join(os.getcwd(), fname)
+                    dst_f = os.path.join(backup_dir, fname)
+                    shutil.copy2(src_f, dst_f)
+                    copied_files.append(fname)
+
+            # 2. सभी बच्चों की फ़ोटो (PHOTO_DIR) कॉपी करना
+            if 'PHOTO_DIR' in globals() and os.path.exists(PHOTO_DIR):
+                backup_photos = os.path.join(backup_dir, 'Student_Photos')
+                os.makedirs(backup_photos, exist_ok=True)
+                for p_name in os.listdir(PHOTO_DIR):
+                    src_p = os.path.join(PHOTO_DIR, p_name)
+                    if os.path.isfile(src_p):
+                        shutil.copy2(src_p, os.path.join(backup_photos, p_name))
+
+            time_str = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+            if copied_files:
+                self.popup(
+                    'Backup Successful',
+                    f"✅ {len(copied_files)} Database Files Saved!\n\n"
+                    f"Folder: Download / Panauta_School_Backup\n"
+                    f"Time: {time_str}"
+                )
+            else:
+                self.popup('Backup Info', 'Abhi koi Excel database file nahi bani hai.')
+        except Exception as e:
+            self.popup('Backup Error', f"Backup fail ho gaya:\n{str(e)}")
+
+    # 🔄 [ONE-CLICK RESTORE ENGINE]: Download फ़ोल्डर से पुराना डेटा वापस ऐप में लाना
+    def action_restore_all_data(self, instance=None):
+        import os, shutil
+
+        if kivy_platform == 'android':
+            base_dl = '/storage/emulated/0/Download'
+        else:
+            base_dl = os.path.join(os.path.expanduser('~'), 'Downloads')
+
+        backup_dir = os.path.join(base_dl, 'Panauta_School_Backup')
+        if not os.path.exists(backup_dir):
+            self.popup('Restore Alert', 'Download folder me "Panauta_School_Backup" nahi mila!')
+            return
+
+        try:
+            restored_count = 0
+            for fname in os.listdir(backup_dir):
+                if fname.lower().endswith('.xlsx'):
+                    shutil.copy2(os.path.join(backup_dir, fname), os.path.join(os.getcwd(), fname))
+                    restored_count += 1
+
+            backup_photos = os.path.join(backup_dir, 'Student_Photos')
+            if 'PHOTO_DIR' in globals() and os.path.exists(backup_photos):
+                os.makedirs(PHOTO_DIR, exist_ok=True)
+                for p_name in os.listdir(backup_photos):
+                    src_p = os.path.join(backup_photos, p_name)
+                    if os.path.isfile(src_p):
+                        shutil.copy2(src_p, os.path.join(PHOTO_DIR, p_name))
+
+            # RAM कैश साफ़ करें ताकि नया डेटा तुरंत दिखे
+            if hasattr(self, '_excel_ram_cache'):
+                self._excel_ram_cache = {}
+
+            self.popup('Restore Successful', f"✅ {restored_count} Database Files Restored!\nApp me purana data wapas aa gaya hai.")
+        except Exception as e:
+            self.popup('Restore Error', f"Restore fail ho gaya:\n{str(e)}")
+
 
     def _is_student_active_in_session(self, row, target_year_str, tc_sr_set):
         raw_sr = str(row.get('SR NO', '')).strip().split('.')[0].strip()
@@ -3300,11 +3423,11 @@ class DashboardScreen(Screen):
             
         if os.path.exists(EXCEL_FILE):
             try:
-                df = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_students = self._get_fast_excel_records(EXCEL_FILE)
                 tc_srs = self._get_tc_issued_sr_set()
                 class_num = sel_class.replace('class', '').strip()
                 r_idx = 0
-                for idx, row in df.iterrows():
+                for idx, row in enumerate(all_students):
                     r_cls_raw = str(row.get('CLASS', '')).strip().lower()
                     r_cls_num = r_cls_raw.replace('class', '').strip()
                     if r_cls_raw != sel_class and r_cls_num != class_num:
@@ -4043,10 +4166,10 @@ class DashboardScreen(Screen):
             
         if os.path.exists(EXCEL_FILE):
             try:
-                df = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_students = self._get_fast_excel_records(EXCEL_FILE)
                 tc_srs = self._get_tc_issued_sr_set()
                 r_idx = 0
-                for idx, row in df.iterrows():
+                for idx, row in enumerate(all_students):
                     r_cls_raw = str(row.get('CLASS', '')).strip().lower()
                     r_cls_num = r_cls_raw.replace('class', '').strip()
                     if r_cls_raw != sel_class and r_cls_num != class_num:
@@ -4383,16 +4506,17 @@ class DashboardScreen(Screen):
                 
         if os.path.exists(EXCEL_FILE):
             try:
-                df = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_students = self._get_fast_excel_records(EXCEL_FILE)
                 tc_srs = self._get_tc_issued_sr_set()
                 att_year_val = self.att_year_spinner.text.strip() if hasattr(self, 'att_year_spinner') else ''
-                for idx, row in df.iterrows():
+                for idx, row in enumerate(all_students):
                     r_cls_raw = str(row.get('CLASS', '')).strip().lower()
                     r_cls_num = r_cls_raw.replace('class', '').strip()
                     if r_cls_raw != selected_class and r_cls_num != class_num:
                         continue
                     if not self._is_student_active_in_session(row, att_year_val, tc_srs):
                         continue
+
 
                     raw_sr = str(row.get('SR NO', '')).strip()
                     sr_val = raw_sr.split('.')[0] if '.' in raw_sr else raw_sr
@@ -4553,8 +4677,8 @@ class DashboardScreen(Screen):
             norm_s = (sr_q.lstrip('0') or '0') if sr_q.isdigit() else sr_q.upper()
             if os.path.exists(EXCEL_FILE):
                 try:
-                    df_s = pd.read_excel(EXCEL_FILE, dtype=str)
-                    for _, r in df_s.iterrows():
+                    students_list = self._get_fast_excel_records(EXCEL_FILE)
+                    for r in students_list:
                         r_sr = str(r.get('SR NO', '')).strip().split('.')[0].strip()
                         if r_sr == sr_q:
                             st_nm = str(r.get('NAME', '')).strip().upper()
@@ -4569,6 +4693,7 @@ class DashboardScreen(Screen):
                                 if st_cl in self.class_spinner.values:
                                     self.class_spinner.text = st_cl
                             return
+
                 except Exception:
                     pass
             self.lbl_marks_student_info.text = f"SR No. {sr_q} not found in Student Database"
