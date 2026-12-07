@@ -27,15 +27,20 @@ jobs:
       - name: Install Buildozer & Dependencies
         run: |
           pip install --upgrade pip
-          pip install --upgrade buildozer python-for-android cython virtualenv
+          pip install --upgrade buildozer python-for-android "sh>=2.0,<3.0" cython virtualenv
 
-      - name: Install Stable Android Build-Tools 34.0.0
+      - name: Setup Android SDK & Build-Tools 34.0.0
         run: |
-          mkdir -p ~/.buildozer/android/platform
-          yes | sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "build-tools;34.0.0" "platforms;android-33" || true
-          if [ -d "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" ]; then
-            yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "build-tools;34.0.0" "platforms;android-33"
-          fi
+          mkdir -p $HOME/.buildozer/android/platform/android-sdk/cmdline-tools
+          curl -o cmdline-tools.zip https://google.com
+          unzip -q cmdline-tools.zip -d $HOME/.buildozer/android/platform/android-sdk/cmdline-tools
+          mv $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/cmdline-tools $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/latest
+          rm cmdline-tools.zip
+          mkdir -p $HOME/.buildozer/android/platform/android-sdk/tools/bin
+          ln -s $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/sdkmanager $HOME/.buildozer/android/platform/android-sdk/tools/bin/sdkmanager
+          ln -s $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/avdmanager $HOME/.buildozer/android/platform/android-sdk/tools/bin/avdmanager
+          yes | $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk --licenses
+          yes | $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "platform-tools" "platforms;android-33" "build-tools;34.0.0"
 
       - name: Build Android APK
         run: |
