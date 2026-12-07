@@ -2197,6 +2197,7 @@ class DashboardScreen(Screen):
                 if not isinstance(w, Spinner): w.text = ''
         if hasattr(self, 'photo_path_input'): self.photo_path_input.text = ''
         if hasattr(self, 'student_photo'): self.student_photo.source = get_exe_safe_path("logo.png") if os.path.exists(get_exe_safe_path("logo.png")) else ''
+    
     def load_form(self):
         self.content_area.clear_widgets(); self.current_view = 'registration'
         is_mob = (kivy_platform != 'win')
@@ -2337,7 +2338,6 @@ class DashboardScreen(Screen):
         # क्रमानुसार सभी बटन्स को रो में सजाना
         al.add_widget(self.btn_save_reg)
         al.add_widget(self.btn_reset_reg)
-        al.add_widget(self.btn_close_reg)
         al.add_widget(self.btn_search_reg)
         al.add_widget(self.btn_update_reg)
         al.add_widget(self.btn_print_reg)
@@ -2353,7 +2353,7 @@ class DashboardScreen(Screen):
             self.content_area.add_widget(al)
         
         # कीबोर्ड टैब श्रृंखला में दोनों बटन्स को आखिरी कतार में हुक किया गया
-        self.reg_master_tabs = self.reg_master_tabs + [self.btn_save_reg, self.btn_reset_reg, self.btn_close_reg, self.btn_search_reg, self.btn_update_reg, self.btn_print_reg, self.btn_download_fmt, self.btn_upload_excel]
+        self.reg_master_tabs = self.reg_master_tabs + [self.btn_save_reg, self.btn_reset_reg, self.btn_search_reg, self.btn_update_reg, self.btn_print_reg, self.btn_download_fmt, self.btn_upload_excel, self.btn_promo_reg]
         self.reg_tab_index = 0
 
     # 📥 [बैकएंड इंजन 1]: प्रवेश कक्षा सहित २७ कॉलम्स वाली ब्लैंक टेम्पलेट शीट (Windows + Android क्रॉस-प्लेटफ़ॉर्म)
@@ -3893,7 +3893,7 @@ class DashboardScreen(Screen):
                     table_data_matrix = [headers_list]
                     
                     for s_row in class_students_list:
-                        sr = str(s_row.get('SR NO', '')).strip().split('.')
+                        sr = str(s_row.get('SR NO', '')).strip().split('.')[0]
                         name = str(s_row.get('NAME', '')).strip().upper()
                         f_name = str(s_row.get("FATHER'S NAME", '')).strip().upper()
                         
@@ -3938,7 +3938,7 @@ class DashboardScreen(Screen):
                     table_data_matrix = [headers_list]
                     
                     for s_row in class_students_list:
-                        sr = str(s_row.get('SR NO', '')).strip().split('.')
+                        sr = str(s_row.get('SR NO', '')).strip().split('.')[0]
                         name = str(s_row.get('NAME', '')).strip().upper()
                         f_name = str(s_row.get("FATHER'S NAME", '')).strip().upper()
                         
