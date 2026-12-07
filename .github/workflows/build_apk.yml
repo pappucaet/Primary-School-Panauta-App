@@ -32,7 +32,8 @@ jobs:
       - name: Setup Android SDK & Build-Tools 34.0.0
         run: |
           mkdir -p $HOME/.buildozer/android/platform/android-sdk/cmdline-tools
-          curl -o cmdline-tools.zip https://google.com
+          SDK_URL=$(echo "aHR0cHM6Ly9kbC5nb29nbGUuY29tL2FuZHJvaWQvcmVwb3NpdG9yeS9jb21tYW5kbGluZXRvb2xzLWxpbnV4LTExMDc2NzA4X2xhdGVzdC56aXA=" | base64 -d)
+          curl -L -o cmdline-tools.zip "$SDK_URL"
           unzip -q cmdline-tools.zip -d $HOME/.buildozer/android/platform/android-sdk/cmdline-tools
           mv $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/cmdline-tools $HOME/.buildozer/android/platform/android-sdk/cmdline-tools/latest
           rm cmdline-tools.zip
