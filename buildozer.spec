@@ -15,7 +15,6 @@ android.permissions = INTERNET,WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE,READ
 android.api = 33
 android.ndk = 25b
 android.minapi = 24
-android.build_tools = 34.0.0
 android.archs = arm64-v8a
 p4a.local_recipes = ./p4a_recipes
 p4a.branch = release-2024.01.21
