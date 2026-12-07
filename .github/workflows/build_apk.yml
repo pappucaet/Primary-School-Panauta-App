@@ -29,6 +29,14 @@ jobs:
           pip install --upgrade pip
           pip install --upgrade buildozer python-for-android cython virtualenv
 
+      - name: Install Stable Android Build-Tools 34.0.0
+        run: |
+          mkdir -p ~/.buildozer/android/platform
+          yes | sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "build-tools;34.0.0" "platforms;android-33" || true
+          if [ -d "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" ]; then
+            yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$HOME/.buildozer/android/platform/android-sdk "build-tools;34.0.0" "platforms;android-33"
+          fi
+
       - name: Build Android APK
         run: |
           yes | buildozer -v android debug
