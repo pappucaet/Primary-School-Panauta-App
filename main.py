@@ -9686,6 +9686,8 @@ if __name__ == '__main__':
         import traceback
         err_msg = traceback.format_exc()
         from kivy.app import App
+        from kivy.core.window import Window
+        from kivy.metrics import sp, dp
         from kivy.uix.scrollview import ScrollView
         from kivy.uix.label import Label
 
@@ -9693,15 +9695,20 @@ if __name__ == '__main__':
             def build(self):
                 sv = ScrollView(do_scroll_x=False, do_scroll_y=True)
                 lbl = Label(
-                    text=f"APP LOG:\n\n{err_msg}",
+                    text=f"APP CRASH LOG:\n\n{err_msg}",
                     size_hint_y=None,
                     font_size=sp(13),
                     text_size=(Window.width - dp(24), None),
-                    color=(1, 0.2, 0.2, 1)
+                    color=(1, 0.3, 0.3, 1),
+                    halign='left',
+                    valign='top'
                 )
                 lbl.bind(texture_size=lbl.setter('size'))
                 sv.add_widget(lbl)
                 return sv
+
+        CrashLogApp().run()
+
 
 
 
