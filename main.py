@@ -2313,9 +2313,6 @@ class DashboardScreen(Screen):
         self.btn_reset_reg = CustomButton(text='RESET', background_color=(0.0, 0.5, 0.1, 1), bold=True, font_size=11, size_hint_x=None if is_mob else 1, width=dp(100))
         self.btn_reset_reg.bind(on_press=self.reset_all)
         
-        self.btn_close_reg = CustomButton(text='CLOSE', background_color=(0.0, 0.0, 0.6, 1), bold=True, font_size=11, size_hint_x=None if is_mob else 1, width=dp(100))
-        self.btn_close_reg.bind(on_press=lambda x: self.show_welcome())
-        
         self.btn_search_reg = CustomButton(text='SEARCH', background_color=(0.5, 0.05, 0.5, 1), bold=True, font_size=11, size_hint_x=None if is_mob else 1, width=dp(110))
         self.btn_search_reg.bind(on_press=self.open_search_popup)
        
@@ -2332,7 +2329,11 @@ class DashboardScreen(Screen):
         # 📤 8. [नया विकल्प 2]: EXCEL DATA UPLOAD BUTTON
         self.btn_upload_excel = CustomButton(text='📤 UPLOAD FROM EXCEL', background_color=(0.35, 0.05, 0.55, 1), bold=True, font_size=10.5, size_hint_x=None if is_mob else 1, width=dp(155))
         self.btn_upload_excel.bind(on_press=self.action_upload_student_excel_database)
-        
+
+        # 🎓 9. [नया विकल्प 3]: CLASS PROMOTION BUTTON
+        self.btn_promo_reg = CustomButton(text='CLASS PROMOTION', background_color=(0.55, 0.25, 0.70, 1), bold=True, font_size=10.5, size_hint_x=None if is_mob else 1, width=dp(145))
+        self.btn_promo_reg.bind(on_press=self.open_class_promotion_popup)
+
         # क्रमानुसार सभी बटन्स को रो में सजाना
         al.add_widget(self.btn_save_reg)
         al.add_widget(self.btn_reset_reg)
@@ -2342,7 +2343,8 @@ class DashboardScreen(Screen):
         al.add_widget(self.btn_print_reg)
         al.add_widget(self.btn_download_fmt)
         al.add_widget(self.btn_upload_excel)
-        
+        al.add_widget(self.btn_promo_reg)
+
         if is_mob:
             btn_scroll = ScrollView(size_hint=(1, None), height=dp(52), do_scroll_x=True, do_scroll_y=False)
             btn_scroll.add_widget(al)
@@ -2660,7 +2662,7 @@ class DashboardScreen(Screen):
             
         btn_cancel.bind(on_press=close_popup_and_clean_hook)
         
-        # 🔄 कोर सर्च और ऑटो-कीबोर्ड अलर्ट इंजन (Windows + Android दोनों के लिए सुरक्षित)
+        # 🔄 कोर सर्च और मल्टी-स्टूडेंट लिस्ट चयन इंजन (Windows + Android दोनों के लिए सुरक्षित)
         def find_action(ins):
             query = search_input.text.strip().lower()
             if not query: 
@@ -2668,86 +2670,161 @@ class DashboardScreen(Screen):
                 
             if not os.path.exists(EXCEL_FILE): 
                 self.popup('File Error', f'Excel database file ({EXCEL_FILE}) not found!'); return
+
+            def _load_selected_student(row, r_index_val, df_cols):
+                self.current_loaded_index = [r_index_val]
+                for f in self.fields_list:
+                    if f in df_cols and f in self.fields: 
+                        val = row.get(f, '')
+                        if pd.notna(val) and str(val).lower() != 'nan':
+                            clean_v = str(val).replace('.0', '').strip()
+                            if 'DATE' in f.upper() and 'WORDS' not in f.upper():
+                                clean_v = format_date_dd_mm_yyyy(clean_v)
+                            self.fields[f].text = clean_v
+                        else:
+                            self.fields[f].text = ""
+                            
+                dob_loaded = self.fields['DATE OF BIRTH (DDMMYYYY)'].text.strip()
+                if dob_loaded and not self.fields['DATE OF BIRTH (IN WORDS)'].text.strip():
+                    self.fields['DATE OF BIRTH (IN WORDS)'].text = date_to_words_eng(dob_loaded)
+
+                sr_no_loaded = str(row.get('SR NO', '')).strip().replace('.0', '')
+                photo_found = False
+                for folder in [PHOTO_DIR, os.getcwd()]:
+                    for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                        photo_path = os.path.join(folder, f"{sr_no_loaded}{ext}")
+                        if os.path.exists(photo_path):
+                            self.student_photo.source = photo_path
+                            self.student_photo.reload()
+                            self.photo_path_input.text = f"{sr_no_loaded}{ext}"
+                            photo_found = True; break
+                    if photo_found: break
+                
+                if not photo_found:
+                    self.student_photo.source = get_exe_safe_path("logo.png") if os.path.exists(get_exe_safe_path("logo.png")) else ''
+                    self.student_photo.reload()
+                    self.photo_path_input.text = ''
+
+                tc_srs = self._get_tc_issued_sr_set()
+                norm_s = (sr_no_loaded.lstrip('0') or '0') if sr_no_loaded.isdigit() else sr_no_loaded.upper()
+                st_flag = str(row.get('STATUS', 'ACTIVE')).strip().upper()
+                if norm_s in tc_srs or st_flag == 'TC':
+                    status_badge = "STATUS: INACTIVE (TC ISSUED)"
+                elif st_flag in ['PASSED OUT', 'PASSOUT', 'INACTIVE', 'LEFT']:
+                    status_badge = f"STATUS: INACTIVE ({st_flag})"
+                else:
+                    status_badge = "STATUS: ACTIVE STUDENT"
+
+                alert_pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 15, spacing=dp(10) if is_mob else 10)
+                lbl_ok = Label(text=f'Record for SR NO {sr_no_loaded} loaded successfully!\n[{status_badge}]', bold=True, color=(1,1,1,1), font_size=sp(14) if is_mob else 14, halign='center')
+                lbl_ok.bind(size=lbl_ok.setter('text_size'))
+                alert_pl.add_widget(lbl_ok)
+                btn_ok = Button(text='OK', background_color=(0, 0.6, 0.1, 1), bold=True, size_hint_y=None, height=dp(42) if is_mob else 36, font_size=sp(14) if is_mob else 14)
+                alert_pl.add_widget(btn_ok)
+                
+                if is_mob:
+                    alert_pop = Popup(title='System Notification', content=alert_pl, size_hint=(0.90, 0.32), auto_dismiss=False, background='', background_color=(0.15, 0.15, 0.15, 0.98))
+                else:
+                    alert_pop = Popup(title='System Notification', content=alert_pl, size_hint=(None, None), size=(450, 150), auto_dismiss=False, background='', background_color=(0.15, 0.15, 0.15, 0.98))
+                
+                def dismiss_alert(x):
+                    try: Window.unbind(on_key_down=alert_keyboard_hook)
+                    except: pass
+                    alert_pop.dismiss()
+                btn_ok.bind(on_press=dismiss_alert)
+
+                def alert_keyboard_hook(window, key, scancode, codepoint, modifiers):
+                    if key == 13 or key == 271:
+                        dismiss_alert(None); return True
+                    return False
+                    
+                Window.bind(on_key_down=alert_keyboard_hook)
+                alert_pop.open()
             
             try:
                 df = pd.read_excel(EXCEL_FILE, dtype=str)
-                matched_row = None
-                matched_idx = None
+                matches = []
+                q_sr = query.replace('.0', '').strip()
 
                 for r_idx, r_item in df.iterrows():
                     r_name = str(r_item.get('NAME', '')).strip().lower()
                     r_sr = str(r_item.get('SR NO', '')).strip().replace('.0', '').lower()
-                    if r_name == query or r_sr == query.replace('.0', ''):
-                        matched_row = r_item
-                        matched_idx = r_idx
-                        break
+                    if r_sr == q_sr or (query and query in r_name):
+                        matches.append((r_idx, r_item))
                     
-                if matched_row is not None:
-                    self.current_loaded_index = [matched_idx]
-                    row = matched_row  
-                    
-                    for f in self.fields_list:
-                        if f in df.columns and f in self.fields: 
-                            val = row.get(f, '')
-                            if pd.notna(val) and str(val).lower() != 'nan':
-                                clean_v = str(val).replace('.0', '').strip()
-                                if 'DATE' in f.upper() and 'WORDS' not in f.upper():
-                                    clean_v = format_date_dd_mm_yyyy(clean_v)
-                                self.fields[f].text = clean_v
-                            else:
-                                self.fields[f].text = ""
-                                
-                    dob_loaded = self.fields['DATE OF BIRTH (DDMMYYYY)'].text.strip()
-                    if dob_loaded and not self.fields['DATE OF BIRTH (IN WORDS)'].text.strip():
-                        self.fields['DATE OF BIRTH (IN WORDS)'].text = date_to_words_eng(dob_loaded)
-
-                    sr_no_loaded = str(row.get('SR NO', '')).strip().replace('.0', '')
-                    photo_found = False
-                    for folder in [PHOTO_DIR, os.getcwd()]:
-                        for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
-                            photo_path = os.path.join(folder, f"{sr_no_loaded}{ext}")
-                            if os.path.exists(photo_path):
-                                self.student_photo.source = photo_path
-                                self.student_photo.reload()
-                                self.photo_path_input.text = f"{sr_no_loaded}{ext}"
-                                photo_found = True; break
-                        if photo_found: break
-                    
-                    if not photo_found:
-                        self.student_photo.source = get_exe_safe_path("logo.png") if os.path.exists(get_exe_safe_path("logo.png")) else ''
-                        self.student_photo.reload()
-                        self.photo_path_input.text = ''
-
-                    close_popup_and_clean_hook(None)
-                    
-                    alert_pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 15, spacing=dp(10) if is_mob else 10)
-                    lbl_ok = Label(text=f'Record for SR NO {sr_no_loaded} loaded successfully!', bold=True, color=(1,1,1,1), font_size=sp(14) if is_mob else 14, halign='center')
-                    lbl_ok.bind(size=lbl_ok.setter('text_size'))
-                    alert_pl.add_widget(lbl_ok)
-                    btn_ok = Button(text='OK', background_color=(0, 0.6, 0.1, 1), bold=True, size_hint_y=None, height=dp(42) if is_mob else 36, font_size=sp(14) if is_mob else 14)
-                    alert_pl.add_widget(btn_ok)
-                    
-                    if is_mob:
-                        alert_pop = Popup(title='System Notification', content=alert_pl, size_hint=(0.90, 0.32), auto_dismiss=False, background='', background_color=(0.15, 0.15, 0.15, 0.98))
-                    else:
-                        alert_pop = Popup(title='System Notification', content=alert_pl, size_hint=(None, None), size=(450, 150), auto_dismiss=False, background='', background_color=(0.15, 0.15, 0.15, 0.98))
-                    
-                    def dismiss_alert(x):
-                        try: Window.unbind(on_key_down=alert_keyboard_hook)
-                        except: pass
-                        alert_pop.dismiss()
-                    btn_ok.bind(on_press=dismiss_alert)
-
-                    def alert_keyboard_hook(window, key, scancode, codepoint, modifiers):
-                        if key == 13 or key == 271: # Enter / Numpad Enter
-                            dismiss_alert(None); return True
-                        return False
-                        
-                    Window.bind(on_key_down=alert_keyboard_hook)
-                    alert_pop.open()
-                    
-                else:
+                if not matches:
                     self.popup('Not Found', f'Error: No student found matching "{search_input.text.strip()}"')
+                    return
+
+                close_popup_and_clean_hook(None)
+
+                # यदि केवल 1 छात्र मिला है तो सीधे लोड करें
+                if len(matches) == 1:
+                    _load_selected_student(matches[0][1], matches[0][0], df.columns)
+                    return
+
+                # एक ही नाम के एक से अधिक छात्र होने पर चयन सूची दिखाएं
+                sel_pl = BoxLayout(orientation='vertical', padding=dp(12) if is_mob else 15, spacing=dp(8))
+                sel_pl.add_widget(Label(
+                    text=f'{len(matches)} students found for "{search_input.text.strip().upper()}". Tap to select:',
+                    color=(1, 1, 0.7, 1),
+                    bold=True,
+                    font_size=sp(13) if is_mob else 13,
+                    size_hint_y=None,
+                    height=dp(30)
+                ))
+
+                sc = ScrollView(do_scroll_x=False, do_scroll_y=True)
+                list_grid = GridLayout(cols=1, spacing=dp(6), size_hint_y=None, padding=(dp(2), dp(2)))
+                list_grid.bind(minimum_height=list_grid.setter('height'))
+
+                btn_sel_cancel = Button(
+                    text='CANCEL',
+                    size_hint_y=None,
+                    height=dp(42) if is_mob else 36,
+                    background_color=(0.75, 0.15, 0.15, 1),
+                    bold=True
+                )
+
+                pop_sel = Popup(
+                    title='Select Matching Student',
+                    content=sel_pl,
+                    size_hint=(0.94, 0.68) if is_mob else (0.55, 0.60),
+                    auto_dismiss=False,
+                    background='',
+                    background_color=(0.14, 0.14, 0.14, 0.98)
+                )
+                btn_sel_cancel.bind(on_press=pop_sel.dismiss)
+
+                for m_idx, m_row in matches:
+                    m_sr = str(m_row.get('SR NO', '')).strip().replace('.0', '')
+                    m_nm = str(m_row.get('NAME', '')).strip().upper()
+                    m_fn = str(m_row.get("FATHER'S NAME", '')).strip().upper()
+                    m_cl = str(m_row.get('CLASS', '')).strip()
+
+                    btn_item = Button(
+                        text=f"SR: {m_sr}  |  {m_nm}\nFather: {m_fn}  |  Class: {m_cl}",
+                        size_hint_y=None,
+                        height=dp(58) if is_mob else 52,
+                        background_color=(0.08, 0.35, 0.62, 1),
+                        bold=True,
+                        font_size=sp(13) if is_mob else 13,
+                        halign='left',
+                        valign='middle'
+                    )
+                    btn_item.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(16), None)))
+
+                    def _on_pick_st(b_inst, sel_r=m_row, sel_i=m_idx):
+                        pop_sel.dismiss()
+                        _load_selected_student(sel_r, sel_i, df.columns)
+
+                    btn_item.bind(on_press=_on_pick_st)
+                    list_grid.add_widget(btn_item)
+
+                sc.add_widget(list_grid)
+                sel_pl.add_widget(sc)
+                sel_pl.add_widget(btn_sel_cancel)
+                pop_sel.open()
                     
             except Exception as e:
                 self.popup('Database Error', f'Error reading excel: {str(e)}')
@@ -3015,6 +3092,136 @@ class DashboardScreen(Screen):
         self.dbt_tab_index = 0
         self.refresh_dbt_grid()
 
+    def _get_tc_issued_sr_set(self):
+        tc_srs = set()
+        if os.path.exists('TC_Database.xlsx'):
+            try:
+                df_tc = pd.read_excel('TC_Database.xlsx', dtype=str)
+                for _, r_t in df_tc.iterrows():
+                    s_val = str(r_t.get('ADMISSION NUMBER (SR NO)', '')).strip().split('.')[0].strip()
+                    if s_val and s_val.lower() not in ['nan', 'none']:
+                        tc_srs.add(s_val.lstrip('0') or '0')
+            except Exception:
+                pass
+        return tc_srs
+
+    def _is_student_active_in_session(self, row, target_year_str, tc_sr_set):
+        raw_sr = str(row.get('SR NO', '')).strip().split('.')[0].strip()
+        norm_sr = (raw_sr.lstrip('0') or '0') if raw_sr.isdigit() else raw_sr.upper()
+        if norm_sr and norm_sr in tc_sr_set:
+            return False
+
+        st_status = str(row.get('STATUS', row.get('ACTIVE', 'ACTIVE'))).strip().upper()
+        if st_status in ['INACTIVE', 'LEFT', 'TC', 'PASSOUT', 'PASSED OUT', 'DELETED', 'NO']:
+            return False
+
+        rec_sess = str(row.get('SESSION', row.get('ACADEMIC YEAR', row.get('YEAR', '')))).strip()
+        if rec_sess and rec_sess.lower() not in ['nan', 'none', '']:
+            yr_clean = str(target_year_str).strip()
+            if yr_clean and yr_clean not in rec_sess:
+                return False
+
+        return True
+
+    def open_class_promotion_popup(self, instance=None):
+        is_mob = (kivy_platform != 'win')
+        pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(12))
+
+        info_lbl = Label(
+            text="SESSION CLASS PROMOTION WIZARD:\n\n• Class 1 -> Class 2\n• Class 2 -> Class 3\n• Class 3 -> Class 4\n• Class 4 -> Class 5\n• Class 5 -> PASSED OUT (Inactive)\n\n(TC Issued students will remain unchanged)",
+            color=(1, 1, 1, 1),
+            font_size=sp(13) if is_mob else 13.5,
+            halign='left',
+            valign='middle',
+            size_hint_y=None,
+            height=dp(165) if is_mob else 155
+        )
+        info_lbl.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(8), None)))
+        pl.add_widget(info_lbl)
+
+        yr_row = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(42) if is_mob else 38)
+        yr_row.add_widget(Label(text='New Academic Year:', color=(1, 1, 0.7, 1), bold=True, font_size=sp(13.5) if is_mob else 13))
+        sp_new_yr = CustomSpinner(text='2027', values=('2026', '2027', '2028', '2029', '2030'), size_hint_y=None, height=dp(42) if is_mob else 36)
+        yr_row.add_widget(sp_new_yr)
+        pl.add_widget(yr_row)
+
+        btn_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44) if is_mob else 40)
+        btn_promote = Button(text='PROMOTE ALL STUDENTS', background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(12.5) if is_mob else 13)
+        btn_cancel = Button(text='CANCEL', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(13) if is_mob else 13)
+        btn_row.add_widget(btn_promote); btn_row.add_widget(btn_cancel)
+        pl.add_widget(btn_row)
+
+        pop_promo = Popup(
+            title='Annual Class Promotion Engine',
+            content=pl,
+            size_hint=(0.94, 0.65) if is_mob else (0.50, 0.56),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cancel.bind(on_press=pop_promo.dismiss)
+
+        def _execute_promotion(x):
+            if not os.path.exists(EXCEL_FILE):
+                self.popup('Alert', 'Student Database not found!')
+                return
+            new_yr = sp_new_yr.text.strip()
+            try:
+                df = pd.read_excel(EXCEL_FILE, dtype=str)
+                tc_srs = self._get_tc_issued_sr_set()
+                all_cols = list(df.columns)
+                if 'STATUS' not in all_cols:
+                    all_cols.append('STATUS')
+                if 'SESSION' not in all_cols:
+                    all_cols.append('SESSION')
+
+                promo_map = {
+                    '1': 'Class 2', 'class 1': 'Class 2', 'class-1': 'Class 2',
+                    '2': 'Class 3', 'class 2': 'Class 3', 'class-2': 'Class 3',
+                    '3': 'Class 4', 'class 3': 'Class 4', 'class-3': 'Class 4',
+                    '4': 'Class 5', 'class 4': 'Class 5', 'class-4': 'Class 5',
+                }
+
+                updated_rows = []
+                promoted_cnt = 0
+                passout_cnt = 0
+
+                for _, r in df.iterrows():
+                    rd = {c: ('' if str(r.get(c, '')).strip().lower() in ['nan', 'none'] else str(r.get(c, '')).strip()) for c in all_cols}
+                    raw_sr = rd.get('SR NO', '').split('.')[0].strip()
+                    norm_sr = (raw_sr.lstrip('0') or '0') if raw_sr.isdigit() else raw_sr.upper()
+                    curr_status = rd.get('STATUS', '').upper()
+
+                    if norm_sr in tc_srs or curr_status in ['TC', 'LEFT', 'INACTIVE', 'PASSED OUT', 'PASSOUT']:
+                        if norm_sr in tc_srs and not curr_status:
+                            rd['STATUS'] = 'TC'
+                        updated_rows.append(rd)
+                        continue
+
+                    c_low = rd.get('CLASS', '').strip().lower()
+                    if c_low in promo_map:
+                        rd['CLASS'] = promo_map[c_low]
+                        rd['STATUS'] = 'ACTIVE'
+                        rd['SESSION'] = new_yr
+                        promoted_cnt += 1
+                    elif c_low in ['5', 'class 5', 'class-5']:
+                        rd['STATUS'] = 'PASSED OUT'
+                        passout_cnt += 1
+
+                    updated_rows.append(rd)
+
+                pd.DataFrame(updated_rows, columns=all_cols).to_excel(EXCEL_FILE, index=False)
+                pop_promo.dismiss()
+                self.popup(
+                    'Promotion Completed',
+                    f"Session {new_yr} Promotion Done!\n\nPromoted (Class 1-4): {promoted_cnt} Students\nClass 5 Passed Out: {passout_cnt} Students"
+                )
+            except Exception as ex:
+                self.popup('Promotion Error', str(ex))
+
+        btn_promote.bind(on_press=_execute_promotion)
+        pop_promo.open()
+
     def refresh_dbt_grid(self):
         self.dbt_grid_box.clear_widgets()
         self.dbt_fields = {}
@@ -3094,11 +3301,17 @@ class DashboardScreen(Screen):
         if os.path.exists(EXCEL_FILE):
             try:
                 df = pd.read_excel(EXCEL_FILE, dtype=str)
-                if 'CLASS' in df.columns:
-                    df['CLASS_CLEAN'] = df['CLASS'].astype(str).str.strip().str.lower().str.replace('class', '').str.strip()
-                    df = df[(df['CLASS'].astype(str).str.strip().str.lower() == sel_class) | (df['CLASS_CLEAN'] == sel_class.replace('class','').strip())]
-                
-                for r_idx, (idx, row) in enumerate(df.iterrows()):
+                tc_srs = self._get_tc_issued_sr_set()
+                class_num = sel_class.replace('class', '').strip()
+                r_idx = 0
+                for idx, row in df.iterrows():
+                    r_cls_raw = str(row.get('CLASS', '')).strip().lower()
+                    r_cls_num = r_cls_raw.replace('class', '').strip()
+                    if r_cls_raw != sel_class and r_cls_num != class_num:
+                        continue
+                    if not self._is_student_active_in_session(row, sel_year, tc_srs):
+                        continue
+
                     raw_sr = str(row.get('SR NO', '')).strip()
                     sr_val = raw_sr.split('.')[0].strip() if '.' in raw_sr else raw_sr
                     if not sr_val or sr_val.lower() in ['nan', 'none']:
@@ -3108,10 +3321,7 @@ class DashboardScreen(Screen):
                     father_val = str(row.get("FATHER'S NAME", '')).strip().upper()
                     class_val = str(row.get('CLASS', '')).strip()
 
-                    
                     record = saved_dbt_records.get(sr_val, {'status': 'Pending', 'acc': '---', 'bank': '---', 'tx': '---'})
-                    
-                    # पासबुक अल्टरनेटिंग रो शेडिंग कलर कस्टमाइजेशन
                     c_bg = (0.98, 0.98, 0.98, 1) if r_idx % 2 == 0 else (0.92, 0.94, 0.96, 1)
                     
                     grid_table.add_widget(make_dbt_data_cell(sr_val, c_bg, 0))
@@ -3126,8 +3336,10 @@ class DashboardScreen(Screen):
                         'name': name_val, 'father': father_val, 'class': class_val,
                         'status': record['status'], 'acc': record['acc'], 'bank': record['bank'], 'tx': record['tx']
                     }
-            except Exception as e: print("DBT UI Loader Error:", str(e))
-            
+                    r_idx += 1
+            except Exception as e:
+                print("DBT UI Loader Error:", str(e))
+
         scroll.add_widget(grid_table); self.dbt_grid_box.add_widget(scroll)
         self.dbt_master_tabs = [self.dbt_class_spinner, self.dbt_year_spinner, self.btn_save_dbt, self.btn_back_dbt]
 
@@ -3136,32 +3348,36 @@ class DashboardScreen(Screen):
             if not file_path:
                 return
             try:
-                if file_path.endswith('.csv'):
+                if file_path.lower().endswith('.csv'):
                     dept_df = pd.read_csv(file_path, dtype=str)
                 else:
                     dept_df = pd.read_excel(file_path, dtype=str)
                     
                 dept_df.columns = [str(c).strip() for c in dept_df.columns]
                 
-                if 'Student SR No.' not in dept_df.columns and not any('student sr' in c.lower() for c in dept_df.columns):
-                    if file_path.endswith('.csv'):
-                        dept_df = pd.read_csv(file_path, dtype=str, skiprows=1)
+                # पहली 5 पंक्तियों में असली हेडर पंक्ति खोजें
+                for skip_r in range(1, 5):
+                    if any(k in c.lower() for c in dept_df.columns for k in ['student sr', 'sr no', 'sr. no', 'admission']):
+                        break
+                    if file_path.lower().endswith('.csv'):
+                        dept_df = pd.read_csv(file_path, dtype=str, skiprows=skip_r)
                     else:
-                        dept_df = pd.read_excel(file_path, dtype=str, skiprows=1)
+                        dept_df = pd.read_excel(file_path, dtype=str, skiprows=skip_r)
                     dept_df.columns = [str(c).strip() for c in dept_df.columns]
                 
-                sr_col = next((c for c in dept_df.columns if 'student sr' in c.lower()), None)
+                sr_col = next((c for c in dept_df.columns if any(k in c.lower() for k in ['student sr', 'sr no', 'sr. no', 'admission'])), None)
                 if not sr_col:
-                    self.popup('Process Error', "Excel file me 'Student SR No.' column nahi mila!"); return
+                    self.popup('Process Error', "Excel file me 'Student SR No.' ya 'SR NO' column nahi mila!")
+                    return
                     
-                status_col = next((c for c in dept_df.columns if 'payment status' in c.lower()), 'Payment Status')
-                acc_col = next((c for c in dept_df.columns if 'account no' in c.lower()), 'Payment Account No')
+                status_col = next((c for c in dept_df.columns if 'payment status' in c.lower() or 'status' in c.lower()), 'Payment Status')
+                acc_col = next((c for c in dept_df.columns if 'account no' in c.lower() or 'a/c' in c.lower()), 'Payment Account No')
                 tx_col = next((c for c in dept_df.columns if 'transaction id' in c.lower()), 'Transaction ID')
                 bank_col = next((c for c in dept_df.columns if 'bank name' in c.lower()), 'Payment Bank Name')
                 
                 def _norm_sr(val):
-                    s = str(val).strip().split('.') if '.' in str(val) else str(val).strip()
-                    s = s.strip()
+                    raw = str(val).strip()
+                    s = raw.split('.')[0].strip() if '.' in raw else raw
                     return (s.lstrip('0') or '0') if s.isdigit() else s.upper()
 
                 dept_lookup = {}
@@ -3185,9 +3401,11 @@ class DashboardScreen(Screen):
                             try:
                                 from decimal import Decimal
                                 raw_acc = f"{Decimal(raw_acc):.0f}"
-                            except:
-                                try: raw_acc = f"{float(raw_acc):.0f}"
-                                except: pass
+                            except Exception:
+                                try:
+                                    raw_acc = f"{float(raw_acc):.0f}"
+                                except Exception:
+                                    pass
                                 
                         p_status = str(target_row.get(status_col, 'Pending')).strip()
                         p_tx = str(target_row.get(tx_col, '---')).strip()
@@ -3408,28 +3626,41 @@ class DashboardScreen(Screen):
         try:
             dept_df = pd.read_csv(file_path, dtype=str) if file_path.lower().endswith('.csv') else pd.read_excel(file_path, dtype=str)
             dept_df.columns = [str(c).strip() for c in dept_df.columns]
-            if not any('student sr' in c.lower() or 'sr no' in c.lower() for c in dept_df.columns):
-                dept_df = pd.read_csv(file_path, dtype=str, skiprows=1) if file_path.lower().endswith('.csv') else pd.read_excel(file_path, dtype=str, skiprows=1)
+
+            # पहली 5 पंक्तियों में असली हेडर पंक्ति खोजें
+            for skip_r in range(1, 5):
+                if any(k in c.lower() for c in dept_df.columns for k in ['student sr', 'sr no', 'sr. no', 'admission']):
+                    break
+                dept_df = pd.read_csv(file_path, dtype=str, skiprows=skip_r) if file_path.lower().endswith('.csv') else pd.read_excel(file_path, dtype=str, skiprows=skip_r)
                 dept_df.columns = [str(c).strip() for c in dept_df.columns]
 
-            sr_col = next((c for c in dept_df.columns if 'student sr' in c.lower() or 'sr no' in c.lower()), None)
+            sr_col = next((c for c in dept_df.columns if any(k in c.lower() for k in ['student sr', 'sr no', 'sr. no', 'admission'])), None)
             if not sr_col:
-                self.popup('Format Alert', "Prerna Excel me 'Student SR No.' column nahi mila!"); return
+                self.popup('Format Alert', "Prerna Excel me 'Student SR No.' ya 'SR NO' column nahi mila!")
+                return
 
             status_col = next((c for c in dept_df.columns if 'payment status' in c.lower() or 'status' in c.lower()), 'Payment Status')
             acc_col = next((c for c in dept_df.columns if 'account no' in c.lower() or 'a/c' in c.lower()), 'Payment Account No')
             tx_col = next((c for c in dept_df.columns if 'transaction id' in c.lower()), 'Transaction ID')
             bank_col = next((c for c in dept_df.columns if 'bank name' in c.lower()), 'Payment Bank Name')
 
+            def _norm_sr(val):
+                raw = str(val).strip()
+                s = raw.split('.')[0].strip() if '.' in raw else raw
+                return (s.lstrip('0') or '0') if s.isdigit() else s.upper()
+
             dept_lookup = {}
             for _, d_row in dept_df.iterrows():
-                clean_d_sr = str(d_row.get(sr_col, '')).strip().split('.')[0]
-                if clean_d_sr and clean_d_sr.lower() != 'nan':
+                raw_d_sr = str(d_row.get(sr_col, '')).strip()
+                if not raw_d_sr or raw_d_sr.lower() in ['nan', 'none']:
+                    continue
+                clean_d_sr = _norm_sr(raw_d_sr)
+                if clean_d_sr:
                     dept_lookup[clean_d_sr] = d_row
 
             match_counter = 0
             for sr_id in list(self.dbt_fields.keys()):
-                clean_screen_sr = str(sr_id).strip().split('.')[0]
+                clean_screen_sr = _norm_sr(sr_id)
                 if clean_screen_sr in dept_lookup:
                     match_counter += 1
                     target_row = dept_lookup[clean_screen_sr]
@@ -3439,7 +3670,10 @@ class DashboardScreen(Screen):
                             from decimal import Decimal
                             raw_acc = f"{Decimal(raw_acc):.0f}"
                         except Exception:
-                            pass
+                            try:
+                                raw_acc = f"{float(raw_acc):.0f}"
+                            except Exception:
+                                pass
                     p_status = str(target_row.get(status_col, 'Pending')).strip()
                     p_tx = str(target_row.get(tx_col, '---')).strip()
                     p_bank = str(target_row.get(bank_col, '---')).strip()
@@ -3810,11 +4044,14 @@ class DashboardScreen(Screen):
         if os.path.exists(EXCEL_FILE):
             try:
                 df = pd.read_excel(EXCEL_FILE, dtype=str)
+                tc_srs = self._get_tc_issued_sr_set()
                 r_idx = 0
                 for idx, row in df.iterrows():
                     r_cls_raw = str(row.get('CLASS', '')).strip().lower()
                     r_cls_num = r_cls_raw.replace('class', '').strip()
                     if r_cls_raw != sel_class and r_cls_num != class_num:
+                        continue
+                    if not self._is_student_active_in_session(row, y_name, tc_srs):
                         continue
 
                     raw_sr = str(row.get('SR NO', '')).strip()
@@ -4147,10 +4384,14 @@ class DashboardScreen(Screen):
         if os.path.exists(EXCEL_FILE):
             try:
                 df = pd.read_excel(EXCEL_FILE, dtype=str)
+                tc_srs = self._get_tc_issued_sr_set()
+                att_year_val = self.att_year_spinner.text.strip() if hasattr(self, 'att_year_spinner') else ''
                 for idx, row in df.iterrows():
                     r_cls_raw = str(row.get('CLASS', '')).strip().lower()
                     r_cls_num = r_cls_raw.replace('class', '').strip()
                     if r_cls_raw != selected_class and r_cls_num != class_num:
+                        continue
+                    if not self._is_student_active_in_session(row, att_year_val, tc_srs):
                         continue
 
                     raw_sr = str(row.get('SR NO', '')).strip()
@@ -4266,14 +4507,16 @@ class DashboardScreen(Screen):
     def load_marks_entry_view(self):
         self.content_area.clear_widgets(); self.current_view = 'marks'
         is_mob = (kivy_platform != 'win')
-        with self.content_area.canvas.before: Color(0.85, 0.95, 1.0, 1); self.c_bg = Rectangle(size=self.content_area.size, pos=self.content_area.pos)
+        from kivy.uix.widget import Widget
+        with self.content_area.canvas.before:
+            Color(0.85, 0.95, 1.0, 1); self.c_bg = Rectangle(size=self.content_area.size, pos=self.content_area.pos)
         self.content_area.bind(size=lambda ins, val: setattr(self.c_bg, 'size', ins.size), pos=lambda ins, val: setattr(self.c_bg, 'pos', ins.pos))
         
         lbl_mk = Label(text='STUDENT MARKS ENTRY DASHBOARD', font_size=sp(17) if is_mob else 24, bold=True, color=(0,0,0.5,1), size_hint_y=None, height=dp(36) if is_mob else 40, halign='center', valign='middle')
         lbl_mk.bind(size=lbl_mk.setter('text_size'))
         self.content_area.add_widget(lbl_mk)
         
-        top_bar = GridLayout(cols=2 if is_mob else 6, size_hint_y=None, height=dp(145) if is_mob else 60, spacing=dp(8) if is_mob else 10, padding=5)
+        top_bar = GridLayout(cols=2 if is_mob else 6, size_hint_y=None, height=dp(150) if is_mob else 60, spacing=dp(8) if is_mob else 10, padding=5)
         top_bar.add_widget(Label(text='SR No:', color=(0,0,0,1), bold=True, font_size=sp(13) if is_mob else 13))
         self.marks_sr = CustomText(multiline=False, size_hint_y=None, height=dp(42) if is_mob else 36, font_size=sp(15) if is_mob else 16, only_digits=True); top_bar.add_widget(self.marks_sr)
         
@@ -4283,7 +4526,58 @@ class DashboardScreen(Screen):
         
         top_bar.add_widget(Label(text='Exam Type:', color=(0,0,0,1), bold=True, font_size=sp(13) if is_mob else 13))
         self.exam_spinner = CustomSpinner(text='Choose Exam', values=('Satra Pariksha 1', 'Half Yearly', 'Satra Pariksha 2', 'Annual Exam'), size_hint_y=None, height=dp(42) if is_mob else 36)
-        self.exam_spinner.bind(text=self.on_marks_setup_change); top_bar.add_widget(self.exam_spinner); self.content_area.add_widget(top_bar)
+        self.exam_spinner.bind(text=self.on_marks_setup_change); top_bar.add_widget(self.exam_spinner)
+        self.content_area.add_widget(top_bar)
+
+        # SR No. डालते ही छात्र का नाम और Active/TC स्थिति दिखाने वाली पट्टी
+        self.lbl_marks_student_info = Label(
+            text='Enter SR No. above to verify student name & active status',
+            color=(0.05, 0.30, 0.55, 1),
+            bold=True,
+            font_size=sp(12.5) if is_mob else 13,
+            size_hint_y=None,
+            height=dp(26) if is_mob else 24,
+            halign='center',
+            valign='middle'
+        )
+        self.lbl_marks_student_info.bind(size=self.lbl_marks_student_info.setter('text_size'))
+        self.content_area.add_widget(self.lbl_marks_student_info)
+
+        def _on_marks_sr_typing(inst, val):
+            sr_q = val.strip()
+            if not sr_q:
+                self.lbl_marks_student_info.text = 'Enter SR No. above to verify student name & active status'
+                self.lbl_marks_student_info.color = (0.05, 0.30, 0.55, 1)
+                return
+            tc_srs = self._get_tc_issued_sr_set()
+            norm_s = (sr_q.lstrip('0') or '0') if sr_q.isdigit() else sr_q.upper()
+            if os.path.exists(EXCEL_FILE):
+                try:
+                    df_s = pd.read_excel(EXCEL_FILE, dtype=str)
+                    for _, r in df_s.iterrows():
+                        r_sr = str(r.get('SR NO', '')).strip().split('.')[0].strip()
+                        if r_sr == sr_q:
+                            st_nm = str(r.get('NAME', '')).strip().upper()
+                            st_cl = str(r.get('CLASS', '')).strip()
+                            st_flag = str(r.get('STATUS', 'ACTIVE')).strip().upper()
+                            if norm_s in tc_srs or st_flag in ['TC', 'PASSED OUT', 'PASSOUT', 'INACTIVE', 'LEFT']:
+                                self.lbl_marks_student_info.text = f"{st_nm} ({st_cl}) - INACTIVE / TC ISSUED"
+                                self.lbl_marks_student_info.color = (0.80, 0.10, 0.10, 1)
+                            else:
+                                self.lbl_marks_student_info.text = f"STUDENT: {st_nm} | {st_cl} (ACTIVE)"
+                                self.lbl_marks_student_info.color = (0.02, 0.45, 0.15, 1)
+                                if st_cl in self.class_spinner.values:
+                                    self.class_spinner.text = st_cl
+                            return
+                except Exception:
+                    pass
+            self.lbl_marks_student_info.text = f"SR No. {sr_q} not found in Student Database"
+            self.lbl_marks_student_info.color = (0.75, 0.25, 0.0, 1)
+
+        self.marks_sr.bind(text=_on_marks_sr_typing)
+
+        # बटन्स और नीचे के मार्क्स बॉक्स के बीच साफ़ गैप
+        self.content_area.add_widget(Widget(size_hint_y=None, height=dp(10) if is_mob else 6))
         
         self.dynamic_marks_box = BoxLayout(orientation='vertical', padding=dp(5) if is_mob else 10); self.content_area.add_widget(self.dynamic_marks_box)
         
@@ -4350,15 +4644,44 @@ class DashboardScreen(Screen):
         except: self.marks_tab_index = 0
 
     def save_student_marks(self, instance):
-        if self.marks_sr.text.strip() == "" or self.class_spinner.text == 'Choose Class': return
-        marks_data = {'SR No': [self.marks_sr.text], 'Class': [self.class_spinner.text], 'Exam Type': [self.exam_spinner.text]}
-        for k, v in self.marks_fields.items(): marks_data[k] = [v.text]
+        sr_txt = self.marks_sr.text.strip()
+        cls_txt = self.class_spinner.text.strip()
+        ex_txt = self.exam_spinner.text.strip()
+        if not sr_txt or cls_txt == 'Choose Class' or ex_txt == 'Choose Exam':
+            self.popup('Alert', 'Please enter SR No, Class, and Exam Type!')
+            return
+
+        # जांचें कि छात्र सक्रिय (Active) है या TC कट चुकी है
+        tc_srs = self._get_tc_issued_sr_set()
+        norm_sr = (sr_txt.lstrip('0') or '0') if sr_txt.isdigit() else sr_txt.upper()
+        if norm_sr in tc_srs:
+            self.popup('Inactive Student', f'SR No. {sr_txt} has already been issued a Transfer Certificate (TC)!')
+            return
+
+        marks_row = {'SR No': sr_txt, 'Class': cls_txt, 'Exam Type': ex_txt}
+        for k, v in self.marks_fields.items():
+            marks_row[k] = v.text.strip()
+
         try:
-            new_df = pd.DataFrame(marks_data)
-            if not os.path.exists(MARKS_FILE): new_df.to_excel(MARKS_FILE, index=False)
-            else: pd.concat([pd.read_excel(MARKS_FILE), new_df], ignore_index=True).to_excel(MARKS_FILE, index=False)
-            self.popup('Success', 'Student exam marks have been saved to Excel database!'); self.load_marks_entry_view()
-        except Exception as e: self.popup('Error', str(e))
+            new_df = pd.DataFrame([marks_row])
+            if not os.path.exists(MARKS_FILE):
+                new_df.to_excel(MARKS_FILE, index=False)
+            else:
+                old_df = pd.read_excel(MARKS_FILE, dtype=str)
+                kept_rows = []
+                for _, r_old in old_df.iterrows():
+                    o_sr = str(r_old.get('SR No', '')).strip().split('.')[0].strip()
+                    o_cl = str(r_old.get('Class', '')).strip().lower()
+                    o_ex = str(r_old.get('Exam Type', '')).strip().lower()
+                    if not (o_sr == sr_txt and o_cl == cls_txt.lower() and o_ex == ex_txt.lower()):
+                        kept_rows.append(dict(r_old))
+                cleaned_old = pd.DataFrame(kept_rows, columns=old_df.columns)
+                pd.concat([cleaned_old, new_df], ignore_index=True).to_excel(MARKS_FILE, index=False)
+
+            self.popup('Success', f'SR No. {sr_txt} ({ex_txt}) marks saved successfully!')
+            self.load_marks_entry_view()
+        except Exception as e:
+            self.popup('Error', str(e))
 
     # 🍱 [भाग 1]: मुख्य एमडीएम व्यू लॉन्चर (मोबाइल Portrait स्क्रॉल बार सहित)
     def load_mdm_view(self):
