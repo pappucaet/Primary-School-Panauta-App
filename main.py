@@ -169,60 +169,36 @@ def capture_mobile_camera_safe(save_path, on_success_callback, popup_func):
     except Exception as e:
         popup_func('Camera Info', f'Camera Error: {str(e)}')
 
-# 📄 Windows + Android दोनों पर PDF/Excel खोलने और Downloads फ़ोल्डर में दिखाने का इंजन
+# 📄 Windows + Android दोनों पर PDF/Excel खोलने और Downloads फ़ोल्डर में सेव करने का इंजन
 def open_file_cross_platform(filepath, operation="open"):
+    import os, shutil
     try:
         abs_path = os.path.abspath(filepath)
         if not os.path.exists(abs_path):
             return
 
-        # Android पर फ़ाइल को सीधे फोन के Downloads/Primary_School_Panauta में भी कॉपी करें ताकि यूजर देख सके
-        if kivy_platform == 'android':
-            try:
-                os.makedirs(PUBLIC_EXPORT_DIR, exist_ok=True)
-                pub_copy = os.path.join(PUBLIC_EXPORT_DIR, os.path.basename(abs_path))
-                if os.path.abspath(pub_copy) != abs_path:
-                    shutil.copyfile(abs_path, pub_copy)
-                    abs_path = pub_copy
-            except Exception:
-                pass
-
         if kivy_platform == 'win':
             os.startfile(abs_path, operation)
-        elif kivy_platform == 'android':
-            opened_ext = False
+            return
+
+        if kivy_platform == 'android':
+            # 1. फ़ाइल को पब्लिक Download/Primary_School_Panauta फ़ोल्डर में सुरक्षित कॉपी करें
+            target_dir = PUBLIC_EXPORT_DIR if 'PUBLIC_EXPORT_DIR' in globals() and PUBLIC_EXPORT_DIR else '/storage/emulated/0/Download/Primary_School_Panauta'
             try:
-                from jnius import autoclass
-                StrictMode = autoclass('android.os.StrictMode')
-                VmPolicyBuilder = autoclass('android.os.StrictMode$VmPolicy$Builder')
-                StrictMode.setVmPolicy(VmPolicyBuilder().build())
+                os.makedirs(target_dir, exist_ok=True)
+                pub_copy = os.path.join(target_dir, os.path.basename(abs_path))
+                if os.path.abspath(pub_copy) != abs_path:
+                    shutil.copy2(abs_path, pub_copy)
+                final_path = pub_copy if os.path.exists(pub_copy) else abs_path
+            except Exception as copy_err:
+                print("Public Copy Log:", str(copy_err))
+                final_path = abs_path
 
-                PythonActivity = autoclass('org.kivy.android.PythonActivity')
-                Intent = autoclass('android.content.Intent')
-                Uri = autoclass('android.net.Uri')
-                File = autoclass('java.io.File')
-
-                intent = Intent(Intent.ACTION_VIEW)
-                uri = Uri.fromFile(File(abs_path))
-                if abs_path.lower().endswith('.pdf'):
-                    mime = "application/pdf"
-                elif abs_path.lower().endswith(('.xlsx', '.xls')):
-                    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                else:
-                    mime = "*/*"
-                intent.setDataAndType(uri, mime)
-                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                PythonActivity.mActivity.startActivity(intent)
-                opened_ext = True
-            except Exception:
-                opened_ext = False
-
-            # यदि बाहरी PDF ऐप न खुले, तो Android के बिल्ट-इन PdfRenderer से ऐप के अंदर ही PDF दिखाएं
-            if not opened_ext and abs_path.lower().endswith('.pdf'):
-                _show_android_internal_pdf_viewer(abs_path)
+            # 2. यदि PDF है तो बिना किसी बाहरी एरर के सीधे बिल्ट-इन PDF व्यूअर में खोलें
+            if final_path.lower().endswith('.pdf'):
+                _show_android_internal_pdf_viewer(final_path)
     except Exception as e:
         print("File Open Log:", str(e))
-
 
 def _show_android_internal_pdf_viewer(pdf_path):
     try:
@@ -7904,109 +7880,187 @@ class DashboardScreen(Screen):
             self.popup('Error', f"TC Sync Error: {str(e)}")
 
     def search_tc_data_action(self, instance):
-        # 1. Premium Dynamic Popup Window Grid Builder
-        pl = BoxLayout(orientation='vertical', padding=15, spacing=10)
-        pl.add_widget(Label(text="Enter TC Number or Admission (SR No) to Find:", color=(1,1,1,1), bold=True, font_size=13))
-        s_in = TextInput(multiline=False, size_hint_y=None, height=40, font_size=16, halign='center')
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.textinput import TextInput
+        from kivy.uix.button import Button
+        from kivy.uix.label import Label
+        from kivy.uix.popup import Popup
+
+        is_mob = (kivy_platform != 'win')
+
+        pl = BoxLayout(
+            orientation='vertical',
+            padding=(dp(15), dp(12)) if is_mob else (20, 15),
+            spacing=dp(12) if is_mob else 12
+        )
+
+        lbl_head = Label(
+            text="Enter TC Number or Admission (SR No):",
+            color=(1, 1, 1, 1),
+            bold=True,
+            font_size=sp(14) if is_mob else 13,
+            size_hint_y=None,
+            height=dp(28) if is_mob else 22,
+            halign='center',
+            valign='middle'
+        )
+        lbl_head.bind(size=lbl_head.setter('text_size'))
+        pl.add_widget(lbl_head)
+
+        s_in = TextInput(
+            multiline=False,
+            size_hint_y=None,
+            height=dp(44) if is_mob else 36,
+            font_size=sp(16) if is_mob else 15,
+            halign='center',
+            background_color=(0.95, 0.95, 0.95, 1),
+            padding=[dp(8), dp(8)] if is_mob else (6, 6, 6, 6)
+        )
         pl.add_widget(s_in)
-        b_box = BoxLayout(spacing=10, size_hint_y=None, height=40)
-        btn_f = Button(text='FIND RECORD', background_color=(0,0.6,0.1,1), bold=True)
-        btn_c = Button(text='CANCEL', background_color=(0.7,0.1,0.1,1), bold=True)
-        b_box.add_widget(btn_f); b_box.add_widget(btn_c); pl.add_widget(b_box)
-        pop = Popup(title='Search TC Database Terminal', content=pl, size_hint=(0.55, 0.38))
+
+        b_box = BoxLayout(
+            spacing=dp(12) if is_mob else 15,
+            size_hint_y=None,
+            height=dp(44) if is_mob else 36
+        )
+        btn_f = Button(text='FIND RECORD', background_color=(0, 0.55, 0.15, 1), bold=True, font_size=sp(13) if is_mob else 13)
+        btn_c = Button(text='CANCEL', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(13) if is_mob else 13)
+        b_box.add_widget(btn_f)
+        b_box.add_widget(btn_c)
+        pl.add_widget(b_box)
+
+        if is_mob:
+            pop = Popup(
+                title='Search TC Record',
+                content=pl,
+                size_hint=(0.92, 0.36),
+                auto_dismiss=False,
+                background='',
+                background_color=(0.14, 0.14, 0.14, 0.98)
+            )
+        else:
+            pop = Popup(
+                title='Search TC Record',
+                content=pl,
+                size_hint=(None, None),
+                size=(480, 195),
+                auto_dismiss=False,
+                background='',
+                background_color=(0.14, 0.14, 0.14, 0.98)
+            )
         btn_c.bind(on_press=pop.dismiss)
-        
+
         def find_tc_record(ins):
-            q = s_in.text.strip().lower()
+            q = s_in.text.strip().replace('.0', '').lower()
+            if not q:
+                self.popup('Alert', 'Please enter TC Number or SR No!')
+                return
+
             tc_file = 'TC_Database.xlsx'
-            if q and os.path.exists(tc_file):
-                try:
-                    df = pd.read_excel(tc_file)
-                    # Inspector scans both string and numeric indexes securely
-                    match = pd.DataFrame()
-                    if 'TRANSFER CERTIFICATE NUMBER' in df.columns:
-                        df['TC_STR'] = df['TRANSFER CERTIFICATE NUMBER'].astype(str).str.strip().str.replace('.0', '', regex=False).str.lower()
-                        match = df[df['TC_STR'] == q]
-                    if match.empty and 'ADMISSION NUMBER (SR NO)' in df.columns:
-                        df['SR_STR'] = df['ADMISSION NUMBER (SR NO)'].astype(str).str.strip().str.replace('.0', '', regex=False).str.lower()
-                        match = df[df['SR_STR'] == q]
-                        
-                    if not match.empty:
-                        row = match.iloc[0]
-                        # Auto-maps stored columns seamlessly back to your screen inputs
-                        for f in self.tc_fields_list:
-                            if f in df.columns and f in self.tc_fields:
-                                val = str(row[f]).strip()
-                                if val.endswith('.0'): val = val[:-2]
-                                if val.lower() == 'nan': val = ""
-                                self.tc_fields[f].text = val
-                        pop.dismiss()
-                        self.popup('Search Engine', "Transfer Certificate Record Loaded Successfully!")
-                    else:
-                        self.popup('System Alert', "No matching TC Record found in database!")
-                except Exception as e:
-                    self.popup('Search Error', f"Excel Stream Interruption: {str(e)}")
-            else:
+            if not os.path.exists(tc_file):
                 self.popup('System Alert', "TC Database File (TC_Database.xlsx) does not exist yet!")
+                return
+
+            try:
+                tc_records = self._get_fast_excel_records(tc_file) if hasattr(self, '_get_fast_excel_records') else []
+                if not tc_records:
+                    df = pd.read_excel(tc_file, dtype=str)
+                    tc_records = [dict(r) for _, r in df.iterrows()]
+
+                matched_row = None
+                for r_item in tc_records:
+                    tc_v = str(r_item.get('TRANSFER CERTIFICATE NUMBER', '')).strip().replace('.0', '').lower()
+                    sr_v = str(r_item.get('ADMISSION NUMBER (SR NO)', '')).strip().replace('.0', '').lower()
+                    nm_v = str(r_item.get("STUDENT'S NAME", '')).strip().lower()
+                    if (tc_v and tc_v == q) or (sr_v and sr_v == q) or (q and q in nm_v):
+                        matched_row = r_item
+                        break
+
+                if matched_row is not None:
+                    for f in self.tc_fields_list:
+                        if f in self.tc_fields:
+                            val = str(matched_row.get(f, '')).strip()
+                            if val.endswith('.0'):
+                                val = val[:-2]
+                            if val.lower() in ['nan', 'none']:
+                                val = ""
+                            self.tc_fields[f].text = val
+                    pop.dismiss()
+                    self.popup('Search Engine', "Transfer Certificate Record Loaded Successfully!")
+                else:
+                    self.popup('Not Found', f'No matching TC Record found for "{s_in.text.strip()}"!')
+            except Exception as e:
+                self.popup('Search Error', f"Error reading TC database: {str(e)}")
+
         btn_f.bind(on_press=find_tc_record)
         pop.open()
 
     def update_tc_data_action(self, instance):
-        # 2. Strict Core Auditor: Lock matching rows and over-writes data records safely
-        tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip()
+        tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip().replace('.0', '')
         if not tc_num:
-            self.popup('System Alert', "Transfer Certificate Number is required for updating records!"); return
-            
+            self.popup('System Alert', "Transfer Certificate Number is required for updating records!")
+            return
+
         tc_file = 'TC_Database.xlsx'
-        if os.path.exists(tc_file):
-            try:
-                df = pd.read_excel(tc_file)
-                if 'TRANSFER CERTIFICATE NUMBER' in df.columns:
-                    df['TC_STR'] = df['TRANSFER CERTIFICATE NUMBER'].astype(str).str.strip().str.replace('.0', '', regex=False)
-                    # Filter isolates and drops old matching target index row
-                    if str(tc_num) in df['TC_STR'].values:
-                        df = df[df['TC_STR'] != str(tc_num)]
-                        if 'TC_STR' in df.columns: df.drop(columns=['TC_STR'], inplace=True)
-                        if 'SR_STR' in df.columns: df.drop(columns=['SR_STR'], inplace=True)
-                        
-                        # Generates fresh single-row DataFrame array matrix from active inputs
-                        data_dict = {k: [v.text.strip()] for k, v in self.tc_fields.items()}
-                        updated_df = pd.DataFrame(data_dict)
-                        
-                        # Re-appends and synchronizes back to active spreadsheet stream
-                        final_df = pd.concat([df, updated_df], ignore_index=True)
-                        final_df.to_excel(tc_file, index=False)
-                        self.popup('Success', f"TC Number {tc_num} Updated and Synchronized Successfully!")
-                    else:
-                        self.popup('System Alert', f"TC Number {tc_num} not found in database to update!")
-            except Exception as e:
-                self.popup('Update Error', f"Write Permission Interruption: {str(e)}")
+        if not os.path.exists(tc_file):
+            self.popup('System Alert', "TC Database file not found!")
+            return
+
+        try:
+            old_tc = pd.read_excel(tc_file, dtype=str)
+            kept_rows = []
+            found = False
+            for _, r_tc in old_tc.iterrows():
+                curr_tc = str(r_tc.get('TRANSFER CERTIFICATE NUMBER', '')).strip().replace('.0', '')
+                if curr_tc == tc_num:
+                    found = True
+                    continue
+                kept_rows.append(dict(r_tc))
+
+            if found:
+                new_row = {k: v.text.strip() for k, v in self.tc_fields.items()}
+                kept_rows.append(new_row)
+                pd.DataFrame(kept_rows, columns=self.tc_fields_list).to_excel(tc_file, index=False)
+                if hasattr(self, '_excel_ram_cache'):
+                    self._excel_ram_cache = {}
+                self.popup('Success', f"TC Number {tc_num} Updated and Synchronized Successfully!")
+            else:
+                self.popup('System Alert', f"TC Number {tc_num} not found in database to update!")
+        except Exception as e:
+            self.popup('Update Error', f"Write Permission Interruption: {str(e)}")
 
     def delete_tc_data_action(self, instance):
-        # 3. Secure Target Deletion Engine
-        tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip()
+        tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip().replace('.0', '')
         if not tc_num:
-            self.popup('System Alert', "Enter or Search a TC Record first to trigger deletion!"); return
-            
+            self.popup('System Alert', "Enter or Search a TC Record first to trigger deletion!")
+            return
+
         tc_file = 'TC_Database.xlsx'
-        if os.path.exists(tc_file):
-            try:
-                df = pd.read_excel(tc_file)
-                if 'TRANSFER CERTIFICATE NUMBER' in df.columns:
-                    df['TC_STR'] = df['TRANSFER CERTIFICATE NUMBER'].astype(str).str.strip().str.replace('.0', '', regex=False)
-                    if str(tc_num) in df['TC_STR'].values:
-                        # Purges old target line completely out of Excel records matrix
-                        df = df[df['TC_STR'] != str(tc_num)]
-                        if 'TC_STR' in df.columns: df.drop(columns=['TC_STR'], inplace=True)
-                        if 'SR_STR' in df.columns: df.drop(columns=['SR_STR'], inplace=True)
-                        
-                        df.to_excel(tc_file, index=False)
-                        self.reset_tc_fields_action(None)
-                        self.popup('Success', f"TC Number {tc_num} Deleted permanently from database records!")
-                    else:
-                        self.popup('System Alert', f"TC Number {tc_num} not found in database records!")
-            except Exception as e:
-                self.popup('Deletion Error', f"Excel Matrix Conflict: {str(e)}")
+        if not os.path.exists(tc_file):
+            self.popup('System Alert', "TC Database file not found!")
+            return
+
+        try:
+            old_tc = pd.read_excel(tc_file, dtype=str)
+            kept_rows = []
+            found = False
+            for _, r_tc in old_tc.iterrows():
+                curr_tc = str(r_tc.get('TRANSFER CERTIFICATE NUMBER', '')).strip().replace('.0', '')
+                if curr_tc == tc_num:
+                    found = True
+                    continue
+                kept_rows.append(dict(r_tc))
+
+            if found:
+                pd.DataFrame(kept_rows, columns=self.tc_fields_list).to_excel(tc_file, index=False)
+                if hasattr(self, '_excel_ram_cache'):
+                    self._excel_ram_cache = {}
+                self.reset_tc_fields_action(None)
+                self.popup('Success', f"TC Number {tc_num} Deleted permanently from database records!")
+            else:
+                self.popup('System Alert', f"TC Number {tc_num} not found in database records!")
+        except Exception as e:
+            self.popup('Deletion Error', f"Excel Matrix Conflict: {str(e)}")
 
     def generate_tc_pdf_report(self, instance):
         import os
