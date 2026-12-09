@@ -351,7 +351,7 @@ def select_file_cross_platform(title_text, filters_list, on_file_selected_callba
         except Exception as e:
             print("Android Native Picker Error:", str(e))
 
-# 🖼️ [MULTI-IMAGE PICKER]: Windows और Android दोनों पर एक साथ कई फ़ोटो चुनने का इंजन
+# 🖼️ [MULTI-IMAGE PICKER]: Android और Windows पर गैलरी से एक साथ कई फ़ोटो चुनने का इंजन
 def select_multiple_images_cross_platform(title_text, on_files_selected_callback):
     if kivy_platform == 'win':
         try:
@@ -373,16 +373,18 @@ def select_multiple_images_cross_platform(title_text, on_files_selected_callback
             PythonActivity = autoclass('org.kivy.android.PythonActivity')
             Intent = autoclass('android.content.Intent')
 
-            pick_intent = Intent(Intent.ACTION_GET_CONTENT)
+            # Android 11+ में ACTION_OPEN_DOCUMENT सीधे गैलरी और फ़ाइलों में मल्टी-सेलेक्ट देता है
+            pick_intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            pick_intent.addCategory(Intent.CATEGORY_OPENABLE)
             pick_intent.setType("image/*")
             pick_intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, True)
-            pick_intent.addCategory(Intent.CATEGORY_OPENABLE)
 
             def _save_uri_to_temp(uri_obj, resolver_obj):
                 try:
                     input_stream = resolver_obj.openInputStream(uri_obj)
                     if not input_stream:
                         return None
+                    os.makedirs(DATA_DIR, exist_ok=True)
                     tmp_p = os.path.join(DATA_DIR, f"multi_img_{random.randint(100000, 999999)}.jpg")
                     with open(tmp_p, "wb") as f_out:
                         buf = bytearray(8192)
@@ -393,12 +395,16 @@ def select_multiple_images_cross_platform(title_text, on_files_selected_callback
                             f_out.write(bytes(buf[:n]))
                     input_stream.close()
                     return tmp_p
-                except Exception:
+                except Exception as err:
+                    print("Stream Copy Error:", str(err))
                     return None
 
             def on_multi_result(request_code, result_code, intent):
                 if request_code == 9005:
-                    activity.unbind(on_activity_result=on_multi_result)
+                    try:
+                        activity.unbind(on_activity_result=on_multi_result)
+                    except Exception:
+                        pass
                     if result_code == -1 and intent is not None:
                         resolver = PythonActivity.mActivity.getContentResolver()
                         collected_paths = []
@@ -419,10 +425,15 @@ def select_multiple_images_cross_platform(title_text, on_files_selected_callback
                                 collected_paths.append(saved_f)
 
                         if collected_paths:
-                            Clock.schedule_once(lambda dt: on_files_selected_callback(collected_paths), 0.1)
+                            Clock.schedule_once(lambda dt: on_files_selected_callback(collected_paths), 0.15)
 
+            # पुराने लिसनर को साफ़ करके नया बाइंड करें
+            try:
+                activity.unbind(on_activity_result=on_multi_result)
+            except Exception:
+                pass
             activity.bind(on_activity_result=on_multi_result)
-            PythonActivity.mActivity.startActivityForResult(Intent.createChooser(pick_intent, title_text), 9005)
+            PythonActivity.mActivity.startActivityForResult(pick_intent, 9005)
         except Exception as e:
             print("Android Multi Picker Error:", str(e))
 
@@ -8144,7 +8155,11 @@ class DashboardScreen(Screen):
                                             if val.endswith('.0'): val = val[:-2]
                                             if val.lower() in ['nan', 'none']: val = ""
                                             if tc_f in ["DATE OF BIRTH (IN NUMBERS)", "ADMISSION DATE"] and val:
-                                                val = format_date_dd_mm_yyyy(val)
+                                                c_dt = val.replace('-', '').replace('/', '').strip()
+                                                if len(c_dt) == 8:
+                                                    val = f"{c_dt[0:2]}-{c_dt[2:4]}-{c_dt[4:8]}"
+                                                elif len(c_dt) == 7:
+                                                    val = f"0{c_dt[0]}-{c_dt[1:3]}-{c_dt[3:7]}"
                                             if tc_f in self.tc_fields:
                                                 self.tc_fields[tc_f].text = val
                                             if tc_f == "DATE OF BIRTH (IN NUMBERS)" and val:
@@ -8576,7 +8591,12 @@ class DashboardScreen(Screen):
                     saved_p = str(matched_row.get('PHOTO PATH', '')).strip()
                     self._load_tc_student_photo(sr_loaded, saved_p)
                     pop.dismiss()
-                    self.popup('Search Engine', "Transfer Certificate Record & Photo Loaded Successfully!")
+                    iss_dt = str(matched_row.get('TC ISSUE DATE', '')).strip()
+                    dup_no = str(matched_row.get('DUPLICATE TC NUMBER', '')).strip()
+                    status_note = f"\nStatus: T.C. ISSUED ({iss_dt})" if iss_dt and iss_dt.lower() not in ['nan', 'none'] else ""
+                    if dup_no and dup_no.lower() not in ['nan', 'none']:
+                        status_note += f"\nDuplicate T.C. No: {dup_no}"
+                    self.popup('Search Engine', f"Transfer Certificate Record & Photo Loaded!{status_note}")
                 else:
                     self.popup('Not Found', f'No matching TC Record found for "{s_in.text.strip()}"!')
             except Exception as e:
@@ -8661,6 +8681,7 @@ class DashboardScreen(Screen):
                 self.popup('System Alert', f"TC Number {tc_num} not found in database records!")
         except Exception as e:
             self.popup('Deletion Error', f"Excel Matrix Conflict: {str(e)}")
+    
     def generate_tc_pdf_report(self, instance, is_duplicate=False, dup_tc_no="", dup_date=""):
         import os
         from datetime import datetime
@@ -8862,6 +8883,59 @@ class DashboardScreen(Screen):
 
         except Exception as e:
             self.popup('Print Error', f"ReportLab Compiler Interruption: {str(e)}")
+
+    def action_download_tc_excel_format(self, instance):
+        import openpyxl
+        TEMPLATE_FILE = 'TC_Upload_Template.xlsx'
+        try:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(self.tc_fields_list)
+            wb.save(TEMPLATE_FILE)
+            self.popup('Template Downloaded', f"✅ TC Upload Template Generated!\nFile: {TEMPLATE_FILE}")
+            open_file_cross_platform(TEMPLATE_FILE)
+        except Exception as e:
+            self.popup('Export Failed', str(e))
+
+    def action_download_tc_format(self, instance):
+        self.action_download_tc_excel_format(instance)
+
+    def action_upload_tc_excel_database(self, instance):
+        def process_tc_excel_file(file_path):
+            if not file_path:
+                return
+            try:
+                df_up = pd.read_csv(file_path, dtype=str) if file_path.lower().endswith('.csv') else pd.read_excel(file_path, dtype=str)
+                df_up.columns = [str(c).strip().upper() for c in df_up.columns]
+                tc_file = 'TC_Database.xlsx'
+                new_rows = []
+                for _, r_raw in df_up.iterrows():
+                    r_map = {str(k).strip().upper(): ('' if str(v).strip().lower() in ['nan', 'none'] else str(v).strip()) for k, v in dict(r_raw).items()}
+                    row_out = {col: r_map.get(col, '') for col in self.tc_fields_list}
+                    if not row_out['ADMISSION NUMBER (SR NO)'] and r_map.get('SR NO'):
+                        row_out['ADMISSION NUMBER (SR NO)'] = r_map['SR NO']
+                    if not row_out["STUDENT'S NAME"] and r_map.get('NAME'):
+                        row_out["STUDENT'S NAME"] = r_map['NAME']
+                    if row_out['TRANSFER CERTIFICATE NUMBER'] or row_out['ADMISSION NUMBER (SR NO)']:
+                        new_rows.append(row_out)
+
+                if not new_rows:
+                    self.popup('Alert', 'Excel me koi valid TC record nahi mila!')
+                    return
+
+                df_new = pd.DataFrame(new_rows, columns=self.tc_fields_list)
+                if not os.path.exists(tc_file):
+                    df_new.to_excel(tc_file, index=False)
+                else:
+                    pd.concat([pd.read_excel(tc_file, dtype=str), df_new], ignore_index=True).to_excel(tc_file, index=False)
+
+                if hasattr(self, '_excel_ram_cache'):
+                    self._excel_ram_cache = {}
+                self.popup('Success', f"{len(new_rows)} TC Records Uploaded Successfully!")
+            except Exception as ex:
+                self.popup('Upload Error', str(ex))
+
+        select_file_cross_platform("Select TC Excel File", [("Excel & CSV Files", "*.xlsx *.xls *.csv")], process_tc_excel_file)
 
     def generate_admission_form_pdf(self, instance):
         import os
@@ -10056,9 +10130,9 @@ class DashboardScreen(Screen):
         os.makedirs(GALLERY_DIR, exist_ok=True)
 
         hdr = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(46) if is_mob else 44, spacing=dp(8), padding=dp(4))
-        hdr.add_widget(Label(text='SCHOOL PHOTO GALLERY (<30KB)', font_size=sp(14.5) if is_mob else 20, bold=True, color=(0.02, 0.35, 0.2, 1)))
+        hdr.add_widget(Label(text='SCHOOL PHOTO GALLERY (<30KB)', font_size=sp(14) if is_mob else 20, bold=True, color=(0.02, 0.35, 0.2, 1)))
         btn_cam = Button(text='CAMERA', size_hint_x=None, width=dp(82), background_color=(0.05, 0.45, 0.7, 1), bold=True, font_size=sp(12))
-        btn_gal = Button(text='+ MULTI PHOTOS', size_hint_x=None, width=dp(115), background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(11.5))
+        btn_gal = Button(text='BROWSE GALLERY', size_hint_x=None, width=dp(135), background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(11.5))
         hdr.add_widget(btn_cam); hdr.add_widget(btn_gal)
         self.content_area.add_widget(hdr)
 
@@ -10133,8 +10207,14 @@ class DashboardScreen(Screen):
             else:
                 capture_mobile_camera_safe(tmp_p, lambda fp: _save_multiple_gallery_photos([fp]), self.popup)
 
+        def _open_multi_gallery_picker(instance):
+            try:
+                select_multiple_images_cross_platform("Select Multiple Photos", _save_multiple_gallery_photos)
+            except Exception as err:
+                self.popup('Gallery Error', f'Gallery open nahi ho payi: {str(err)}')
+
         btn_cam.bind(on_press=_cam_gal)
-        btn_gal.bind(on_press=lambda x: select_multiple_images_cross_platform("Select Event Photos (Multiple)", _save_multiple_gallery_photos))
+        btn_gal.bind(on_press=_open_multi_gallery_picker)
 
         sc = ScrollView(do_scroll_x=False, do_scroll_y=True)
         grid = GridLayout(cols=2 if is_mob else 4, spacing=dp(10), padding=dp(8), size_hint_y=None)
