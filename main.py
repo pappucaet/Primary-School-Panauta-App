@@ -351,6 +351,81 @@ def select_file_cross_platform(title_text, filters_list, on_file_selected_callba
         except Exception as e:
             print("Android Native Picker Error:", str(e))
 
+# 🖼️ [MULTI-IMAGE PICKER]: Windows और Android दोनों पर एक साथ कई फ़ोटो चुनने का इंजन
+def select_multiple_images_cross_platform(title_text, on_files_selected_callback):
+    if kivy_platform == 'win':
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
+            fps = filedialog.askopenfilenames(title=title_text, filetypes=[("Image Files", "*.png *.jpg *.jpeg *.bmp")])
+            root.destroy()
+            if fps:
+                on_files_selected_callback(list(fps))
+        except Exception as e:
+            print("Windows Multi Picker Error:", str(e))
+    else:
+        try:
+            from jnius import autoclass
+            from android import activity
+            import random
+
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            Intent = autoclass('android.content.Intent')
+
+            pick_intent = Intent(Intent.ACTION_GET_CONTENT)
+            pick_intent.setType("image/*")
+            pick_intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, True)
+            pick_intent.addCategory(Intent.CATEGORY_OPENABLE)
+
+            def _save_uri_to_temp(uri_obj, resolver_obj):
+                try:
+                    input_stream = resolver_obj.openInputStream(uri_obj)
+                    if not input_stream:
+                        return None
+                    tmp_p = os.path.join(DATA_DIR, f"multi_img_{random.randint(100000, 999999)}.jpg")
+                    with open(tmp_p, "wb") as f_out:
+                        buf = bytearray(8192)
+                        while True:
+                            n = input_stream.read(buf)
+                            if n <= 0:
+                                break
+                            f_out.write(bytes(buf[:n]))
+                    input_stream.close()
+                    return tmp_p
+                except Exception:
+                    return None
+
+            def on_multi_result(request_code, result_code, intent):
+                if request_code == 9005:
+                    activity.unbind(on_activity_result=on_multi_result)
+                    if result_code == -1 and intent is not None:
+                        resolver = PythonActivity.mActivity.getContentResolver()
+                        collected_paths = []
+
+                        # केस 1: एक से अधिक फ़ोटो चुने गए (ClipData)
+                        clip_data = intent.getClipData()
+                        if clip_data is not None:
+                            count = clip_data.getItemCount()
+                            for i in range(count):
+                                item_uri = clip_data.getItemAt(i).getUri()
+                                saved_f = _save_uri_to_temp(item_uri, resolver)
+                                if saved_f:
+                                    collected_paths.append(saved_f)
+                        # केस 2: केवल 1 फ़ोटो चुना गया (getData)
+                        elif intent.getData() is not None:
+                            saved_f = _save_uri_to_temp(intent.getData(), resolver)
+                            if saved_f:
+                                collected_paths.append(saved_f)
+
+                        if collected_paths:
+                            Clock.schedule_once(lambda dt: on_files_selected_callback(collected_paths), 0.1)
+
+            activity.bind(on_activity_result=on_multi_result)
+            PythonActivity.mActivity.startActivityForResult(Intent.createChooser(pick_intent, title_text), 9005)
+        except Exception as e:
+            print("Android Multi Picker Error:", str(e))
+
 import os
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -5250,10 +5325,10 @@ class DashboardScreen(Screen):
     def load_mdm_financial_ledger_ui(self):
         self.mdm_sub_box.clear_widgets()
         MDM_ACC_FILE = os.path.join(os.getcwd(), 'MDM_Account_Database.xlsx')
-        
+
         from kivy.uix.widget import Widget
         from kivy.graphics import Color, Rectangle
-        
+
         last_final_balance = 0.00
         if os.path.exists(MDM_ACC_FILE):
             try:
@@ -5262,52 +5337,56 @@ class DashboardScreen(Screen):
                     val_fb = str(r_b.get('Final Balance', '')).strip()
                     if val_fb and val_fb.lower() != 'nan':
                         last_final_balance = float(val_fb)
-            except Exception: 
+            except Exception:
                 pass
 
         is_mob = (kivy_platform != 'win')
         from datetime import datetime
         current_date_str = datetime.now().strftime("%d-%m-%Y")
 
-        # 📝 [भाग ए]: वित्तीय ट्रांजैक्शन इनपुट फॉर्म पैनल (मोबाइल पर 2 कॉलम ताकि बॉक्स न पिचकें)
-        form_grid = GridLayout(cols=2 if is_mob else 4, size_hint_y=None, height=dp(365) if is_mob else 155, spacing=dp(8) if is_mob else 14, padding=dp(6) if is_mob else 10)
-        
+        # 📝 [भाग ए]: वित्तीय ट्रांजैक्शन इनपुट फॉर्म पैनल (Cheque Issued To सहित)
+        form_grid = GridLayout(cols=2 if is_mob else 4, size_hint_y=None, height=dp(415) if is_mob else 175, spacing=dp(8) if is_mob else 14, padding=dp(6) if is_mob else 10)
+
         lbl_fs = sp(12.5) if is_mob else 13
         inp_h = dp(42) if is_mob else 36
         inp_fs = sp(14) if is_mob else 14
         inp_pad = [dp(6), dp(6)] if is_mob else [6, 6]
 
-        form_grid.add_widget(Label(text='Transaction Type:', color=(0,0,0,1), bold=True, font_size=lbl_fs))
+        form_grid.add_widget(Label(text='Transaction Type:', color=(0, 0, 0, 1), bold=True, font_size=lbl_fs))
         self.f_tx_type = CustomSpinner(text='Conversion Cost', values=('Conversion Cost', 'Fruits Cost', 'MME', 'Nutrition Supplement Cost', 'Interest', 'LPG Subsidy', 'Others'), size_hint_y=None, height=inp_h)
         form_grid.add_widget(self.f_tx_type)
-        
-        form_grid.add_widget(Label(text='Amount Received Date:', color=(0,0,0,1), bold=True, font_size=lbl_fs))
+
+        form_grid.add_widget(Label(text='Amount Received Date:', color=(0, 0, 0, 1), bold=True, font_size=lbl_fs))
         self.f_rec_date = TextInput(text=current_date_str, multiline=False, halign='center', size_hint_y=None, height=inp_h, font_size=inp_fs, padding=inp_pad)
         form_grid.add_widget(self.f_rec_date)
-        
-        form_grid.add_widget(Label(text='Opening Balance (Rs):', color=(0,0,0,1), bold=True, font_size=lbl_fs))
+
+        form_grid.add_widget(Label(text='Opening Balance (Rs):', color=(0, 0, 0, 1), bold=True, font_size=lbl_fs))
         self.f_open_bal = TextInput(text=f"{last_final_balance:.2f}", multiline=False, halign='center', size_hint_y=None, height=inp_h, font_size=inp_fs, padding=inp_pad)
         form_grid.add_widget(self.f_open_bal)
-        
-        form_grid.add_widget(Label(text='Amount Received (Rs):', color=(0,0,0,1), bold=True, font_size=lbl_fs))
+
+        form_grid.add_widget(Label(text='Amount Received (Rs):', color=(0, 0, 0, 1), bold=True, font_size=lbl_fs))
         self.f_rec_amt = TextInput(text='0.00', multiline=False, halign='center', size_hint_y=None, height=inp_h, font_size=inp_fs, padding=inp_pad)
         form_grid.add_widget(self.f_rec_amt)
-        
-        form_grid.add_widget(Label(text='Expenditure Date:', color=(0,0,0,1), bold=True, font_size=lbl_fs))
+
+        form_grid.add_widget(Label(text='Expenditure Date:', color=(0, 0, 0, 1), bold=True, font_size=lbl_fs))
         self.f_exp_date = TextInput(text=current_date_str, multiline=False, halign='center', size_hint_y=None, height=inp_h, font_size=inp_fs, padding=inp_pad)
         form_grid.add_widget(self.f_exp_date)
-        
-        form_grid.add_widget(Label(text='Expenditure Amount (Rs):', color=(0,0,0,1), bold=True, font_size=lbl_fs))
+
+        form_grid.add_widget(Label(text='Expenditure Amount (Rs):', color=(0, 0, 0, 1), bold=True, font_size=lbl_fs))
         self.f_exp_amt = TextInput(text='0.00', multiline=False, halign='center', size_hint_y=None, height=inp_h, font_size=inp_fs, padding=inp_pad)
         form_grid.add_widget(self.f_exp_amt)
-        
-        form_grid.add_widget(Label(text='Cheque / Reference No:', color=(0,0,0,1), bold=True, font_size=lbl_fs))
+
+        form_grid.add_widget(Label(text='Cheque Issued To:', color=(0, 0, 0, 1), bold=True, font_size=lbl_fs))
+        self.f_cheque_to = TextInput(text='', multiline=False, halign='center', size_hint_y=None, height=inp_h, font_size=inp_fs, padding=inp_pad, hint_text="Payee / Vendor Name")
+        form_grid.add_widget(self.f_cheque_to)
+
+        form_grid.add_widget(Label(text='Cheque / Reference No:', color=(0, 0, 0, 1), bold=True, font_size=lbl_fs))
         self.f_cheque = TextInput(text='', multiline=False, halign='center', size_hint_y=None, height=inp_h, font_size=inp_fs, padding=inp_pad, hint_text="Enter Number Here")
         form_grid.add_widget(self.f_cheque)
         self.mdm_sub_box.add_widget(form_grid)
-        
-        self.mdm_sub_box.add_widget(Widget(size_hint_y=None, height=dp(10) if is_mob else 50))
-        
+
+        self.mdm_sub_box.add_widget(Widget(size_hint_y=None, height=dp(10) if is_mob else 20))
+
         # 🎛️ ३ मुख्य बटन्स एक्शन बार पैनल
         btn_action_bar = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 45, spacing=dp(10) if is_mob else 15, padding=(dp(4), 0) if is_mob else (20, 0, 20, 0))
         if is_mob:
@@ -5317,11 +5396,11 @@ class DashboardScreen(Screen):
         btn_print_m_ledg = Button(text='🖨️ PRINT MONTHLY', background_color=(0.1, 0.55, 0.4, 1), bold=True, font_size=sp(12) if is_mob else 12, size_hint_x=None if is_mob else 1, width=dp(165))
         btn_print_a_ledg = Button(text='🏛️ PRINT ANNUAL', background_color=(0.05, 0.35, 0.6, 1), bold=True, font_size=sp(12) if is_mob else 12, size_hint_x=None if is_mob else 1, width=dp(165))
         btn_save_tx = Button(text='💾 LOCK & SAVE', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(12) if is_mob else 12, size_hint_x=None if is_mob else 1, width=dp(165))
-        
+
         btn_print_m_ledg.bind(on_press=lambda x: self.generate_mdm_ledger_report_pdf(is_annual=False))
         btn_print_a_ledg.bind(on_press=lambda x: self.generate_mdm_ledger_report_pdf(is_annual=True))
         btn_save_tx.bind(on_press=self.action_process_and_save_mdm_ledger)
-        
+
         btn_action_bar.add_widget(btn_print_m_ledg); btn_action_bar.add_widget(btn_print_a_ledg); btn_action_bar.add_widget(btn_save_tx)
         if is_mob:
             act_scroll = ScrollView(size_hint=(1, None), height=dp(52), do_scroll_x=True, do_scroll_y=False)
@@ -5329,26 +5408,25 @@ class DashboardScreen(Screen):
             self.mdm_sub_box.add_widget(act_scroll)
         else:
             self.mdm_sub_box.add_widget(btn_action_bar)
-        
-        self.mdm_sub_box.add_widget(Widget(size_hint_y=None, height=dp(8) if is_mob else 30))
+
+        self.mdm_sub_box.add_widget(Widget(size_hint_y=None, height=dp(8) if is_mob else 15))
         self.f_tx_type.bind(text=lambda spinner, text: self.refresh_mdm_head_opening_balance(text))
-        
-        # 📜 [भाग बी - लाइव ग्रिड लाइन्स फिक्स तालिका]
+        # 📜 [भाग बी - लाइव पासबुक तालिका: ११ कॉलम्स (CHEQUE ISSUED TO सहित)]
         scroll = ScrollView(do_scroll_x=True, do_scroll_y=True)
-        grid_table = GridLayout(cols=10, spacing=(1, 1), size_hint_x=None if is_mob else 1, size_hint_y=None, padding=(5, 5, 5, 6))
+        grid_table = GridLayout(cols=11, spacing=(1, 1), size_hint_x=None if is_mob else 1, size_hint_y=None, padding=(5, 5, 5, 6))
         grid_table.bind(minimum_height=grid_table.setter('height'))
-        
-        col_w_ledg = [dp(140), dp(95), dp(90), dp(95), dp(95), dp(95), dp(95), dp(105), dp(95), dp(60)] if is_mob else [130, 85, 80, 85, 85, 85, 85, 95, 85, 50]
+
+        col_w_ledg = [dp(135), dp(95), dp(90), dp(95), dp(95), dp(95), dp(95), dp(140), dp(105), dp(95), dp(60)] if is_mob else [125, 82, 78, 82, 82, 82, 82, 130, 90, 82, 48]
         if is_mob:
             grid_table.width = sum(col_w_ledg)
-        grid_table.cols_minimum = {i: col_w_ledg[i] for i in range(10)}
+        grid_table.cols_minimum = {i: col_w_ledg[i] for i in range(11)}
 
         with grid_table.canvas.before:
             Color(0.35, 0.35, 0.35, 1)
             self.gt_bg = Rectangle(size=grid_table.size, pos=grid_table.pos)
         grid_table.bind(size=lambda ins, val: setattr(self.gt_bg, 'size', ins.size), pos=lambda ins, val: setattr(self.gt_bg, 'pos', ins.pos))
-        
-        def make_cell_lbl(txt, bg_col, col_idx, is_bold=False, txt_col=(0,0,0,1)):
+
+        def make_cell_lbl(txt, bg_col, col_idx, is_bold=False, txt_col=(0, 0, 0, 1)):
             lbl = Label(text=txt, color=txt_col, bold=is_bold, font_size=sp(11.5) if is_mob else 11, size_hint_x=None if is_mob else 1, width=col_w_ledg[col_idx], size_hint_y=None, height=dp(38) if is_mob else 36, halign='center', valign='middle')
             with lbl.canvas.before:
                 Color(*bg_col)
@@ -5356,39 +5434,43 @@ class DashboardScreen(Screen):
             lbl.bind(size=lambda ins, val: setattr(lbl.rect, 'size', ins.size), pos=lambda ins, val: setattr(lbl.rect, 'pos', ins.pos))
             return lbl
 
-        headers_ledger = ['TX TYPE', 'REC DATE', 'OPENING', 'RECEIVED', 'TOTAL BAL', 'EXP DATE', 'EXPENSE', 'CHEQUE NO', 'FINAL BAL', 'ACTION']
-        for i, h in enumerate(headers_ledger): 
-            grid_table.add_widget(make_cell_lbl(h, (0.05, 0.25, 0.45, 1), i, is_bold=True, txt_col=(1,1,1,1)))
-            
+        headers_ledger = ['TX TYPE', 'REC DATE', 'OPENING', 'RECEIVED', 'TOTAL BAL', 'EXP DATE', 'EXPENSE', 'ISSUED TO', 'CHEQUE NO', 'FINAL BAL', 'ACTION']
+        for i, h in enumerate(headers_ledger):
+            grid_table.add_widget(make_cell_lbl(h, (0.05, 0.25, 0.45, 1), i, is_bold=True, txt_col=(1, 1, 1, 1)))
+
         if os.path.exists(MDM_ACC_FILE):
             try:
                 df_ledger = pd.read_excel(MDM_ACC_FILE, dtype=str)
                 for idx, row in df_ledger.iterrows():
                     c_bg = (0.98, 0.97, 0.94, 1) if idx % 2 == 0 else (0.94, 0.95, 0.92, 1)
-                    
-                    grid_table.add_widget(make_cell_lbl(str(row.get('Transaction Type','')), c_bg, 0))
-                    grid_table.add_widget(make_cell_lbl(str(row.get('Received Date','')), c_bg, 1))
-                    grid_table.add_widget(make_cell_lbl(f"{float(row.get('Opening Balance',0) or 0):.2f}", c_bg, 2))
-                    grid_table.add_widget(make_cell_lbl(f"+{float(row.get('Amount Received',0) or 0):.2f}", c_bg, 3, is_bold=True, txt_col=(0, 0.5, 0, 1)))
-                    grid_table.add_widget(make_cell_lbl(f"{float(row.get('Total Balance',0) or 0):.2f}", c_bg, 4))
-                    grid_table.add_widget(make_cell_lbl(str(row.get('Expenditure Date','')), c_bg, 5))
-                    grid_table.add_widget(make_cell_lbl(f"-{float(row.get('Expenditure Amount',0) or 0):.2f}", c_bg, 6, is_bold=True, txt_col=(0.75, 0, 0, 1)))
-                    grid_table.add_widget(make_cell_lbl(str(row.get('Cheque No','')), c_bg, 7))
-                    grid_table.add_widget(make_cell_lbl(f"{float(row.get('Final Balance',0) or 0):.2f}", c_bg, 8, is_bold=True, txt_col=(0, 0.35, 0.7, 1)))
-                    
-                    btn_cell = BoxLayout(size_hint_x=None if is_mob else 1, width=col_w_ledg[9], size_hint_y=None, height=dp(38) if is_mob else 36, padding=3)
+                    issued_to_val = str(row.get('Cheque Issued To', '---')).strip()
+                    if issued_to_val.lower() in ['', 'nan', 'none']:
+                        issued_to_val = '---'
+
+                    grid_table.add_widget(make_cell_lbl(str(row.get('Transaction Type', '')), c_bg, 0))
+                    grid_table.add_widget(make_cell_lbl(str(row.get('Received Date', '')), c_bg, 1))
+                    grid_table.add_widget(make_cell_lbl(f"{float(row.get('Opening Balance', 0) or 0):.2f}", c_bg, 2))
+                    grid_table.add_widget(make_cell_lbl(f"+{float(row.get('Amount Received', 0) or 0):.2f}", c_bg, 3, is_bold=True, txt_col=(0, 0.5, 0, 1)))
+                    grid_table.add_widget(make_cell_lbl(f"{float(row.get('Total Balance', 0) or 0):.2f}", c_bg, 4))
+                    grid_table.add_widget(make_cell_lbl(str(row.get('Expenditure Date', '')), c_bg, 5))
+                    grid_table.add_widget(make_cell_lbl(f"-{float(row.get('Expenditure Amount', 0) or 0):.2f}", c_bg, 6, is_bold=True, txt_col=(0.75, 0, 0, 1)))
+                    grid_table.add_widget(make_cell_lbl(issued_to_val, c_bg, 7))
+                    grid_table.add_widget(make_cell_lbl(str(row.get('Cheque No', '')), c_bg, 8))
+                    grid_table.add_widget(make_cell_lbl(f"{float(row.get('Final Balance', 0) or 0):.2f}", c_bg, 9, is_bold=True, txt_col=(0, 0.35, 0.7, 1)))
+
+                    btn_cell = BoxLayout(size_hint_x=None if is_mob else 1, width=col_w_ledg[10], size_hint_y=None, height=dp(38) if is_mob else 36, padding=3)
                     with btn_cell.canvas.before:
                         Color(*c_bg)
                         btn_cell.rect = Rectangle(size=btn_cell.size, pos=btn_cell.pos)
                     btn_cell.bind(size=lambda ins, val: setattr(btn_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(btn_cell.rect, 'pos', ins.pos))
-                    
+
                     btn_del = Button(text='🗑', size_hint=(1, 1), background_color=(0.75, 0.1, 0.1, 1))
                     btn_del.bind(on_press=lambda x, row_idx=idx: self.delete_mdm_ledger_row(row_idx))
                     btn_cell.add_widget(btn_del)
                     grid_table.add_widget(btn_cell)
-            except Exception: 
+            except Exception:
                 pass
-            
+
         scroll.add_widget(grid_table); self.mdm_sub_box.add_widget(scroll)
         self.refresh_mdm_head_opening_balance(self.f_tx_type.text)
 
@@ -5403,22 +5485,50 @@ class DashboardScreen(Screen):
                         val_fb = str(r_b.get('Final Balance', '')).strip()
                         if val_fb and val_fb.lower() != 'nan':
                             head_balance = float(val_fb)
-            except Exception: pass
+            except Exception:
+                pass
         self.f_open_bal.text = f"{head_balance:.2f}"
 
     def action_process_and_save_mdm_ledger(self, instance):
         MDM_ACC_FILE = 'MDM_Account_Database.xlsx'
         try:
-            tx_type = self.f_tx_type.text.strip(); r_date = self.f_rec_date.text.strip(); o_bal = self.f_open_bal.text.strip(); r_amt = self.f_rec_amt.text.strip(); e_date = self.f_exp_date.text.strip(); e_amt = self.f_exp_amt.text.strip(); chk_no = self.f_cheque.text.strip() if self.f_cheque.text.strip() else "---"
-            opening_bal = round(float(o_bal) if o_bal else 0.00, 2); received_amt = round(float(r_amt) if r_amt else 0.00, 2); expenditure_amt = round(float(e_amt) if e_amt else 0.00, 2)
-            total_balance = round(opening_bal + received_amt, 2); final_balance = round(total_balance - expenditure_amt, 2)
-            new_row = {'Transaction Type': str(tx_type), 'Received Date': str(r_date), 'Opening Balance': opening_bal, 'Amount Received': received_amt, 'Total Balance': total_balance, 'Expenditure Date': str(e_date), 'Expenditure Amount': expenditure_amt, 'Cheque No': str(chk_no), 'Final Balance': final_balance}
+            tx_type = self.f_tx_type.text.strip()
+            r_date = self.f_rec_date.text.strip()
+            o_bal = self.f_open_bal.text.strip()
+            r_amt = self.f_rec_amt.text.strip()
+            e_date = self.f_exp_date.text.strip()
+            e_amt = self.f_exp_amt.text.strip()
+            chk_to = self.f_cheque_to.text.strip().upper() if self.f_cheque_to.text.strip() else "---"
+            chk_no = self.f_cheque.text.strip() if self.f_cheque.text.strip() else "---"
+
+            opening_bal = round(float(o_bal) if o_bal else 0.00, 2)
+            received_amt = round(float(r_amt) if r_amt else 0.00, 2)
+            expenditure_amt = round(float(e_amt) if e_amt else 0.00, 2)
+            total_balance = round(opening_bal + received_amt, 2)
+            final_balance = round(total_balance - expenditure_amt, 2)
+
+            new_row = {
+                'Transaction Type': str(tx_type),
+                'Received Date': str(r_date),
+                'Opening Balance': opening_bal,
+                'Amount Received': received_amt,
+                'Total Balance': total_balance,
+                'Expenditure Date': str(e_date),
+                'Expenditure Amount': expenditure_amt,
+                'Cheque Issued To': str(chk_to),
+                'Cheque No': str(chk_no),
+                'Final Balance': final_balance
+            }
             new_df = pd.DataFrame([new_row])
-            if not os.path.exists(MDM_ACC_FILE): new_df.to_excel(MDM_ACC_FILE, index=False)
+            if not os.path.exists(MDM_ACC_FILE):
+                new_df.to_excel(MDM_ACC_FILE, index=False)
             else:
-                old_df = pd.read_excel(MDM_ACC_FILE); pd.concat([old_df, new_df], ignore_index=True).to_excel(MDM_ACC_FILE, index=False)
-            self.popup('Success', 'Transaction successfully locked into Passbook!'); self.load_mdm_financial_ledger_ui()
-        except Exception as e: self.popup('System Block Error', f"File writing error: {str(e)}")
+                old_df = pd.read_excel(MDM_ACC_FILE, dtype=str)
+                pd.concat([old_df, new_df], ignore_index=True).to_excel(MDM_ACC_FILE, index=False)
+            self.popup('Success', 'Transaction successfully locked into Passbook!')
+            self.load_mdm_financial_ledger_ui()
+        except Exception as e:
+            self.popup('System Block Error', f"File writing error: {str(e)}")
 
     def delete_mdm_ledger_row(self, row_index):
         MDM_ACC_FILE = 'MDM_Account_Database.xlsx'
@@ -6466,31 +6576,33 @@ class DashboardScreen(Screen):
         except Exception as ex:
             self.popup('Print Error', f"Grant PDF Compilation Failed: {str(ex)}")
 
+        # =========================================================================
+    # 🏛️ MASTER MODULE: SMC COMMITTEE (11 ELECTED + 4 EX-OFFICIO) - PART 1
     # =========================================================================
     def load_smc_details_view(self):
         self.content_area.clear_widgets()
         self.current_view = 'smc_details'
         is_mob = (kivy_platform != 'win')
         from kivy.uix.widget import Widget
-        
+
         ctrl_bar = GridLayout(cols=2, size_hint_y=None, height=dp(48) if is_mob else 50, spacing=dp(8) if is_mob else 12, padding=5)
-        ctrl_bar.add_widget(Label(text='SMC Session:', color=(0,0,0,1), bold=True, font_size=sp(13.5) if is_mob else 13.5))
-        
-        self.smc_session_spinner = CustomSpinner(text='2026-2027', values=('2026-2027', '2027-2028', '2028-2029'), size_hint_y=None, height=dp(42) if is_mob else 36)
+        ctrl_bar.add_widget(Label(text='SMC Session:', color=(0, 0, 0, 1), bold=True, font_size=sp(13.5) if is_mob else 13.5))
+
+        session_values = [f"{year}-{year+2}" for year in range(2026, 2051, 2)]
+        self.smc_session_spinner = CustomSpinner(text='2026-2028', values=tuple(session_values), size_hint_y=None, height=dp(42) if is_mob else 36)
         self.smc_session_spinner.bind(text=lambda sp, tx: self.refresh_smc_members_grid())
         ctrl_bar.add_widget(self.smc_session_spinner)
         self.content_area.add_widget(ctrl_bar)
         self.content_area.add_widget(Widget(size_hint_y=None, height=dp(6) if is_mob else 10))
-        
+
         main_scroll = ScrollView(do_scroll_x=False, do_scroll_y=True)
         self.smc_main_layout = BoxLayout(orientation='vertical', size_hint_y=None, spacing=dp(12) if is_mob else 15, padding=5)
         self.smc_main_layout.bind(minimum_height=self.smc_main_layout.setter('height'))
-        
+
         main_scroll.add_widget(self.smc_main_layout)
         self.content_area.add_widget(main_scroll)
+
         self.refresh_smc_members_grid()
-        from kivy.clock import Clock
-        Clock.schedule_once(lambda dt: setattr(self, 'smc_popup_focus_index', 0) or (hasattr(self.smc_session_spinner, 'set_visual_focus') and self.smc_session_spinner.set_visual_focus(True)), 0.1)
 
     def refresh_smc_members_grid(self):
         self.smc_main_layout.clear_widgets()
@@ -6504,50 +6616,158 @@ class DashboardScreen(Screen):
         from kivy.uix.boxlayout import BoxLayout
         from kivy.uix.label import Label
         from kivy.uix.button import Button
-        from kivy.uix.spinner import Spinner
-        
+        from kivy.uix.image import Image
+
         current_session = self.smc_session_spinner.text.strip()
-        existing_data_dict = {}
-        
+
+        existing_records = []
+        used_snos = set()
+        # 2026-2028 चुनने पर पुराने 2026-2027 के रिकॉर्ड्स भी साथ दिखेंगे
+        valid_sessions = {current_session}
+        if current_session == '2026-2028':
+            valid_sessions.add('2026-2027')
+
         if os.path.exists(SMC_FILE):
             try:
-                df = pd.read_excel(SMC_FILE, dtype=str)
-                for _, r in df.iterrows():
-                    if str(r.get('Session', '')).strip() == current_session:
-                        s_no_i = int(float(str(r.get('S.No.', 0)).strip()))
-                        existing_data_dict[s_no_i] = (
-                            str(r.get('Member Name', '')).replace('nan', '').strip(), 
-                            str(r.get('Designation', '')).replace('nan', '').strip(), 
-                            str(r.get('Gender', 'Male')).replace('nan', 'Male').strip(), 
-                            str(r.get('Mobile No', '')).replace('nan', '').strip(), 
-                            str(r.get('Photo Path', '')).replace('nan', '').strip()
-                        )
-            except Exception: pass
+                df_db = pd.read_excel(SMC_FILE, dtype=str)
+                for _, r_s in df_db.iterrows():
+                    if str(r_s.get('Session', '')).strip() in valid_sessions:
+                        rec_d = {k: ('' if str(v).strip().lower() in ['nan', 'none'] else str(v).strip()) for k, v in dict(r_s).items()}
+                        if rec_d.get('Member Name'):
+                            existing_records.append(rec_d)
+                            try:
+                                used_snos.add(int(float(rec_d.get('S.No.', 0))))
+                            except Exception:
+                                pass
+            except Exception:
+                pass
 
-        def trigger_live_camera_capture(s_no_key, btn_target, img_preview_widget):
+
+        def _get_next_auto_sno(is_ex_officio=False):
+            rng = range(12, 16) if is_ex_officio else range(1, 12)
+            for n in rng:
+                if n not in used_snos:
+                    return str(n)
+            return "12" if is_ex_officio else "1"
+
+        master_form_box = BoxLayout(
+            orientation='vertical' if is_mob else 'horizontal',
+            size_hint_y=None,
+            height=dp(725) if is_mob else 410,
+            spacing=dp(12) if is_mob else 15,
+            padding=5
+        )
+
+        left_form = GridLayout(
+            cols=2,
+            spacing=(dp(8), dp(8)) if is_mob else (12, 8),
+            size_hint=(1, None) if is_mob else (0.62, 1),
+            height=dp(555) if is_mob else 400,
+            padding=5
+        )
+        smc_master_tabs_list = [self.smc_session_spinner]
+        self.smc_fields = {}
+
+        ex_officio_roles = ('Secretary (H.M.)', 'A.N.M.', 'Lekhpal', 'Ward Member')
+        all_designations = ('Chairman', 'Vice-Chairman', 'Parent Member', 'Secretary (H.M.)', 'A.N.M.', 'Lekhpal', 'Ward Member')
+
+        fields_config = [
+            ('Sr. No. (Auto)', 'readonly', _get_next_auto_sno(False), None),
+            ('Designation', 'spinner', all_designations, None),
+            ('Member Name', 'text', 'Enter Member Name', None),
+            ('Gender', 'spinner', ('Male', 'Female'), None),
+            ("Father's / Husband's Name", 'text', "Father's or Husband's Name", None),
+            ("Parent's Child Name", 'text', 'Child Studying in School', None),
+            ("Parent's Child Class", 'spinner', ('Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5'), None),
+            ('Aadhaar Number', 'text', '12 Digit Aadhaar', 12),
+            ('Mobile Number', 'text', '10 Digit Mobile', 10)
+        ]
+
+        for label_text, f_type, placeholder, char_limit in fields_config:
+            lbl_c = Label(text=label_text, color=(0, 0, 0, 1), bold=True, font_size=sp(12.5) if is_mob else 13, halign='left', valign='middle')
+            lbl_c.bind(size=lbl_c.setter('text_size'))
+            left_form.add_widget(lbl_c)
+
+            if f_type == 'spinner':
+                default_val = placeholder[0] if isinstance(placeholder, tuple) else str(placeholder)
+                spin = CustomSpinner(text=default_val, values=placeholder, size_hint_y=None, height=dp(42) if is_mob else 36)
+                left_form.add_widget(spin)
+                smc_master_tabs_list.append(spin)
+                self.smc_fields[label_text] = spin
+            elif f_type == 'readonly':
+                txt = CustomText(text=str(placeholder), readonly=True, halign='center', size_hint_y=None, height=dp(42) if is_mob else 36, background_color=(0.88, 0.94, 0.88, 1))
+                left_form.add_widget(txt)
+                self.smc_fields[label_text] = txt
+            else:
+                only_dig = (label_text in ['Aadhaar Number', 'Mobile Number'])
+                txt = CustomText(max_chars=char_limit, only_digits=only_dig, multiline=False, hint_text=placeholder, halign='center', size_hint_y=None, height=dp(42) if is_mob else 36)
+                left_form.add_widget(txt)
+                smc_master_tabs_list.append(txt)
+                self.smc_fields[label_text] = txt
+
+        self.is_smc_update_mode = False
+        self.target_smc_sno_key = ""
+
+        def on_designation_change(spinner_ins, selected_role):
+            is_exo = selected_role in ex_officio_roles
+            child_name_w = self.smc_fields["Parent's Child Name"]
+            child_cls_w = self.smc_fields["Parent's Child Class"]
+
+            if not self.is_smc_update_mode:
+                if selected_role == 'Secretary (H.M.)':
+                    self.smc_fields['Sr. No. (Auto)'].text = '12'
+                elif selected_role == 'A.N.M.':
+                    self.smc_fields['Sr. No. (Auto)'].text = '13'
+                elif selected_role == 'Lekhpal':
+                    self.smc_fields['Sr. No. (Auto)'].text = '14'
+                elif selected_role == 'Ward Member':
+                    self.smc_fields['Sr. No. (Auto)'].text = '15'
+                else:
+                    self.smc_fields['Sr. No. (Auto)'].text = _get_next_auto_sno(False)
+
+            if is_exo:
+                child_name_w.text = 'N/A (Ex-Officio)'
+                child_name_w.disabled = True
+                child_name_w.background_color = (0.85, 0.85, 0.85, 1)
+                child_cls_w.disabled = True
+            else:
+                if child_name_w.text == 'N/A (Ex-Officio)':
+                    child_name_w.text = ''
+                child_name_w.disabled = False
+                child_name_w.background_color = (1, 1, 1, 1)
+                child_cls_w.disabled = False
+
+        self.smc_fields['Designation'].bind(text=on_designation_change)
+        # 📸 [भाग 2]: फोटो पैनल और ऐक्शन बटन्स
+        right_photo_panel = BoxLayout(
+            orientation='horizontal' if is_mob else 'vertical',
+            size_hint=(1, None) if is_mob else (0.38, 1),
+            height=dp(145) if is_mob else 400,
+            padding=dp(8) if is_mob else 10,
+            spacing=dp(12) if is_mob else 10
+        )
+        with right_photo_panel.canvas.before:
+            Color(0.95, 0.96, 0.98, 1)
+            right_photo_panel.rect = Rectangle(size=right_photo_panel.size, pos=right_photo_panel.pos)
+        right_photo_panel.bind(size=lambda ins, val: setattr(right_photo_panel.rect, 'size', ins.size), pos=lambda ins, val: setattr(right_photo_panel.rect, 'pos', ins.pos))
+
+        if not is_mob:
+            right_photo_panel.add_widget(Label(text='📸 SMC MEMBER PHOTO', font_size=13, bold=True, color=(0.05, 0.25, 0.45, 1), size_hint_y=None, height=25))
+
+        self.smc_photo_widget = Image(source='', size_hint=(None, None), size=(dp(110), dp(132)) if is_mob else (130, 145), allow_stretch=True, keep_ratio=False, pos_hint={'center_x': 0.5, 'center_y': 0.5})
+        right_photo_panel.add_widget(self.smc_photo_widget)
+        self.smc_photo_path_str = ""
+
+        def _get_smc_photo_path():
             os.makedirs('SMC_Photos', exist_ok=True)
-            m_name_w = self.smc_inputs_map.get(s_no_key, (None,))[0]
-            raw_m_nm = m_name_w.text.strip().replace(' ', '_') if hasattr(m_name_w, 'text') else ''
-            clean_m_nm = ''.join(c for c in raw_m_nm if c.isalnum() or c == '_')
-            name_part = f"_{clean_m_nm}" if clean_m_nm else ""
-            dest_path = os.path.abspath(os.path.join('SMC_Photos', f"SMC_{current_session.replace('-','_')}_{s_no_key}{name_part}.jpg"))
+            s_no_v = self.smc_fields['Sr. No. (Auto)'].text.strip() or '1'
+            m_nm = self.smc_fields['Member Name'].text.strip().replace(' ', '_')
+            clean_nm = ''.join(c for c in m_nm if c.isalnum() or c == '_') or 'Member'
+            return os.path.abspath(os.path.join('SMC_Photos', f"SMC_{current_session.replace('-','_')}_No{s_no_v}_{clean_nm}.jpg"))
 
-            def _apply_smc_photo(final_p):
-                if final_p and os.path.exists(final_p):
-                    self.smc_photo_paths_map[s_no_key] = final_p
-                    img_preview_widget.source = final_p
-                    img_preview_widget.reload()
-                    btn_target.text = "CHANGE"
-                    btn_target.background_color = (0.02, 0.45, 0.2, 1)
-
-            def on_smc_photo_picked(p_path):
-                if p_path and os.path.exists(p_path):
-                    try:
-                        comp_p = compress_image_under_30kb(p_path, dest_path, max_kb=28)
-                        _apply_smc_photo(comp_p)
-                    except Exception:
-                        pass
-
+        btn_capture_smc = Button(text="CAMERA" if is_mob else "📸 LIVE Snap Camera", font_size=sp(12) if is_mob else 11, bold=True, size_hint=(None, None) if is_mob else (1, None), width=dp(105), height=dp(38) if is_mob else 36, background_color=(0.1, 0.45, 0.65, 1))
+        def smc_snap_action(instance):
+            dest_path = _get_smc_photo_path()
             if kivy_platform == 'win':
                 try:
                     import cv2
@@ -6558,354 +6778,543 @@ class DashboardScreen(Screen):
                     while True:
                         ret, frame = cam.read()
                         if not ret: break
-                        cv2.imshow("SMC MEMBER LIVE PHOTO CAPTURE", frame)
+                        cv2.imshow("SMC MEMBER PHOTO CAPTURE", frame)
                         k = cv2.waitKey(1)
                         if k % 256 == 27: break
                         elif k % 256 == 32:
                             cv2.imwrite(dest_path, frame)
                             comp_p = compress_image_under_30kb(dest_path, dest_path, max_kb=28)
-                            _apply_smc_photo(comp_p)
+                            self.smc_photo_path_str = comp_p
+                            self.smc_photo_widget.source = comp_p
+                            self.smc_photo_widget.reload()
+                            btn_capture_smc.text = "CAPTURED"
+                            btn_capture_smc.background_color = (0.02, 0.45, 0.2, 1)
                             break
                     cam.release(); cv2.destroyAllWindows()
                 except Exception:
-                    select_file_cross_platform("Select SMC Member Photo", [("Image Files", "*.png *.jpg *.jpeg")], on_smc_photo_picked)
+                    self.popup('Camera Error', 'Could not open live webcam feed!')
             else:
-                pl_opt = BoxLayout(orientation='vertical', padding=dp(15), spacing=dp(10))
-                pl_opt.add_widget(Label(text=f"Member No. {s_no_key} Photo Option:", bold=True, font_size=sp(14), color=(1,1,1,1)))
-                b_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44))
-                b_cam = Button(text="CAMERA", background_color=(0, 0.45, 0.65, 1), bold=True, font_size=sp(13.5))
-                b_gal = Button(text="GALLERY", background_color=(0.1, 0.55, 0.25, 1), bold=True, font_size=sp(13.5))
-                b_row.add_widget(b_cam); b_row.add_widget(b_gal)
-                pl_opt.add_widget(b_row)
-                pop_opt = Popup(title="SMC Photo Source", content=pl_opt, size_hint=(0.88, 0.32), background='', background_color=(0.14, 0.14, 0.14, 0.98))
+                def on_smc_cam_ok(fp):
+                    self.smc_photo_path_str = fp
+                    self.smc_photo_widget.source = fp
+                    self.smc_photo_widget.reload()
+                    btn_capture_smc.text = "CAPTURED"
+                    btn_capture_smc.background_color = (0.02, 0.45, 0.2, 1)
+                capture_mobile_camera_safe(dest_path, on_smc_cam_ok, self.popup)
+        btn_capture_smc.bind(on_press=smc_snap_action)
 
-                def _choose_cam(x):
-                    pop_opt.dismiss()
-                    capture_mobile_camera_safe(dest_path, _apply_smc_photo, self.popup)
+        btn_browse_smc = Button(text="GALLERY" if is_mob else "🖼️ BROWSE FROM GALLERY", font_size=sp(12) if is_mob else 11, bold=True, size_hint=(None, None) if is_mob else (1, None), width=dp(105), height=dp(38) if is_mob else 36, background_color=(0.2, 0.2, 0.2, 1))
+        def smc_browse_action(instance):
+            def on_smc_picked(p_path):
+                if p_path and os.path.exists(p_path):
+                    try:
+                        dest_path = _get_smc_photo_path()
+                        comp_p = compress_image_under_30kb(p_path, dest_path, max_kb=28)
+                        self.smc_photo_path_str = comp_p
+                        self.smc_photo_widget.source = comp_p
+                        self.smc_photo_widget.reload()
+                        btn_browse_smc.text = "ATTACHED"
+                        btn_browse_smc.background_color = (0.02, 0.45, 0.2, 1)
+                    except Exception:
+                        pass
+            select_file_cross_platform("Select SMC Member Photo", [("Image Files", "*.png *.jpg *.jpeg *.bmp")], on_smc_picked)
+        btn_browse_smc.bind(on_press=smc_browse_action)
 
-                def _choose_gal(x):
-                    pop_opt.dismiss()
-                    select_file_cross_platform("Select SMC Member Photo", [("Image Files", "*.png *.jpg *.jpeg")], on_smc_photo_picked)
-
-                b_cam.bind(on_press=_choose_cam)
-                b_gal.bind(on_press=_choose_gal)
-                pop_opt.open()
-
-        lbl_smc_hdr = Label(text="SMC ELECTED & EX-OFFICIO MEMBERS", color=(0.05, 0.25, 0.45, 1), bold=True, font_size=sp(14) if is_mob else 15, size_hint_y=None, height=dp(32) if is_mob else 36, halign='left', valign='middle')
-        lbl_smc_hdr.bind(size=lbl_smc_hdr.setter('text_size'))
-        self.smc_main_layout.add_widget(lbl_smc_hdr)
-        
-        form_scroll = ScrollView(size_hint=(1, None), height=dp(460) if is_mob else 420, do_scroll_x=True, do_scroll_y=True)
-        vertical_form_box = BoxLayout(orientation='vertical', spacing=dp(10) if is_mob else 14, size_hint_x=None if is_mob else 1, size_hint_y=None, padding=(10, 10, 10, 15))
         if is_mob:
-            vertical_form_box.width = dp(860)
-        vertical_form_box.bind(minimum_height=vertical_form_box.setter('height'))
-        
-        smc_master_tabs_list = [self.smc_session_spinner]
-        self.smc_inputs_map = {}; self.smc_photo_paths_map = {}
-        ex_officio_titles = {12: 'Secretary (H.M.)', 13: 'A.N.M.', 14: 'Lekhpal', 15: 'Ward Member'}
+            cam_btns_col = BoxLayout(orientation='vertical', spacing=dp(10), padding=(0, dp(12)))
+            cam_btns_col.add_widget(btn_capture_smc)
+            cam_btns_col.add_widget(btn_browse_smc)
+            cam_btns_col.add_widget(BoxLayout())
+            right_photo_panel.add_widget(cam_btns_col)
+            master_form_box.add_widget(right_photo_panel)
+            master_form_box.add_widget(left_form)
+        else:
+            right_photo_panel.add_widget(btn_capture_smc)
+            right_photo_panel.add_widget(btn_browse_smc)
+            right_photo_panel.add_widget(BoxLayout())
+            master_form_box.add_widget(left_form)
+            master_form_box.add_widget(right_photo_panel)
 
-        for d in range(1, 16):
-            is_govt_officer = (d >= 12)
-            role_fixed_title = ex_officio_titles[d] if is_govt_officer else ""
-            
-            member_card = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(52) if is_mob else 46, spacing=dp(8) if is_mob else 10, padding=(5, 3, 5, 3))
-            with member_card.canvas.before:
-                Color(0.95, 0.96, 0.98, 1)
-                member_card.rect = Rectangle(size=member_card.size, pos=member_card.pos)
-            member_card.bind(size=lambda ins, val: setattr(ins.rect, 'size', ins.size), pos=lambda ins, val: setattr(ins.rect, 'pos', ins.pos))
+        self.smc_main_layout.add_widget(master_form_box)
 
-            lbl_cap = f"No. {d}" if not is_govt_officer else f"Govt {d-11}"
-            member_card.add_widget(Label(text=lbl_cap, size_hint_x=0.07, color=(0.05, 0.25, 0.45, 1), bold=True, font_size=sp(12) if is_mob else 12))
-            
-            old_tuple = existing_data_dict.get(d, ('', '', 'Male', '', ''))
-            val_name, val_desig, val_gender, val_mob, val_p_path = old_tuple
-            
-            in_name = CustomText(text=str(val_name), multiline=False, size_hint_x=0.25, font_size=13, hint_text="Enter Member Name")
-            member_card.add_widget(in_name); smc_master_tabs_list.append(in_name)
-            
-            if not is_govt_officer:
-                default_role = val_desig if val_desig else ('Chairman' if d == 1 else ('Vice-Chairman' if d == 2 else 'Parent Member'))
-                in_desig = CustomSpinner(text=str(default_role), values=('Chairman', 'Vice-Chairman', 'Parent Member', 'Teacher Member', 'Elected Member'), size_hint_x=0.19)
-                member_card.add_widget(in_desig); smc_master_tabs_list.append(in_desig)
+        action_bar = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 45, spacing=dp(10) if is_mob else 15, padding=(dp(4), 0) if is_mob else (30, 0, 30, 0))
+        if is_mob:
+            action_bar.size_hint_x = None
+            action_bar.bind(minimum_width=action_bar.setter('width'))
+
+        btn_save = Button(text='💾 SAVE SMC MEMBER' if is_mob else '💾 SAVE & ADD SMC MEMBER', background_color=(0.02, 0.45, 0.2, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(175))
+        btn_clear = Button(text='🧹 CLEAR FORM' if is_mob else '🧹 CLEAR FORM FIELDS', background_color=(0.6, 0.1, 0.1, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(135))
+        btn_print = Button(text='🖨️ PRINT PDF REPORT' if is_mob else '🖨️ PRINT SMC REGISTER (15 MEMBERS PDF)', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(175))
+
+        def clear_smc_form_fields(instance=None):
+            self.is_smc_update_mode = False
+            self.target_smc_sno_key = ""
+            self.smc_fields['Designation'].text = 'Chairman'
+            self.smc_fields['Sr. No. (Auto)'].text = _get_next_auto_sno(False)
+            for k_f, field_w in self.smc_fields.items():
+                if k_f not in ['Sr. No. (Auto)', 'Designation', 'Gender', "Parent's Child Class"]:
+                    field_w.text = ""
+                    field_w.disabled = False
+                    field_w.background_color = (1, 1, 1, 1)
+            self.smc_fields["Parent's Child Class"].disabled = False
+            self.smc_photo_path_str = ""
+            self.smc_photo_widget.source = ""
+            btn_save.text = '💾 SAVE SMC MEMBER' if is_mob else '💾 SAVE & ADD SMC MEMBER'
+            btn_save.background_color = (0.02, 0.45, 0.2, 1)
+            btn_capture_smc.text = "CAMERA" if is_mob else "📸 LIVE Snap Camera"
+            btn_capture_smc.background_color = (0.1, 0.45, 0.65, 1)
+            btn_browse_smc.text = "GALLERY" if is_mob else "🖼️ BROWSE FROM GALLERY"
+            btn_browse_smc.background_color = (0.2, 0.2, 0.2, 1)
+
+        def save_or_update_smc_member(instance):
+            s_no_val = self.smc_fields['Sr. No. (Auto)'].text.strip()
+            m_desig = self.smc_fields['Designation'].text.strip()
+            m_name = self.smc_fields['Member Name'].text.strip()
+            m_gender = self.smc_fields['Gender'].text.strip()
+            m_father = self.smc_fields["Father's / Husband's Name"].text.strip()
+            m_child = self.smc_fields["Parent's Child Name"].text.strip()
+            m_c_cls = self.smc_fields["Parent's Child Class"].text.strip()
+            m_aadhaar = self.smc_fields['Aadhaar Number'].text.strip()
+            m_mob = self.smc_fields['Mobile Number'].text.strip()
+
+            is_exo = m_desig in ex_officio_roles
+            if not m_name:
+                self.popup('Validation Error', 'Error: Member Name cannot be blank!'); return
+            if not is_exo and not m_child:
+                self.popup('Validation Error', "Error: Parent's Child Name is required for Elected Members!"); return
+            if m_aadhaar and len(m_aadhaar) != 12:
+                self.popup('Validation Error', 'Error: Aadhaar Number must be 12 digits!'); return
+            if len(m_mob) != 10:
+                self.popup('Validation Error', 'Error: Mobile Number must be 10 digits!'); return
+
+            new_record = {
+                'Session': current_session,
+                'S.No.': s_no_val,
+                'Member Type': 'Ex-Officio' if is_exo else 'Elected',
+                'Designation': m_desig,
+                'Member Name': m_name.upper(),
+                'Gender': m_gender,
+                "Father's / Husband's Name": m_father.upper(),
+                "Parent's Child Name": '---' if is_exo else m_child.upper(),
+                "Parent's Child Class": '---' if is_exo else m_c_cls,
+                'Aadhaar No': m_aadhaar,
+                'Mobile No': m_mob,
+                'Photo Path': self.smc_photo_path_str
+            }
+            try:
+                df_new = pd.DataFrame([new_record])
+                if not os.path.exists(SMC_FILE):
+                    df_new.to_excel(SMC_FILE, index=False)
+                else:
+                    df_old = pd.read_excel(SMC_FILE, dtype=str)
+                    sno_to_drop = str(self.target_smc_sno_key if self.is_smc_update_mode else s_no_val).strip()
+                    kept_rows = []
+                    for _, r_old in df_old.iterrows():
+                        r_sess = str(r_old.get('Session', '')).strip()
+                        r_sno = str(r_old.get('S.No.', '')).strip().split('.')[0].strip()
+                        if not (r_sess == current_session and r_sno == sno_to_drop):
+                            kept_rows.append(dict(r_old))
+                    cleaned_old = pd.DataFrame(kept_rows, columns=list(new_record.keys()))
+                    pd.concat([cleaned_old, df_new], ignore_index=True).to_excel(SMC_FILE, index=False)
+
+                if hasattr(self, '_excel_ram_cache'):
+                    self._excel_ram_cache = {}
+
+                msg = f"SMC Member '{m_name}' UPDATED!" if self.is_smc_update_mode else f"SMC Member '{m_name}' (Sr. {s_no_val}) SAVED!"
+                self.popup('Success', msg)
+                self.refresh_smc_members_grid()
+            except Exception as e:
+                self.popup('Failed', f"Storage Error: {str(e)}")
+
+        btn_save.bind(on_press=save_or_update_smc_member)
+        btn_clear.bind(on_press=clear_smc_form_fields)
+        btn_print.bind(on_press=lambda x: self.generate_smc_report_pdf())
+
+        action_bar.add_widget(btn_save); smc_master_tabs_list.append(btn_save)
+        action_bar.add_widget(btn_clear); smc_master_tabs_list.append(btn_clear)
+        action_bar.add_widget(btn_print); smc_master_tabs_list.append(btn_print)
+
+        if is_mob:
+            act_s_scroll = ScrollView(size_hint=(1, None), height=dp(52), do_scroll_x=True, do_scroll_y=False)
+            act_s_scroll.add_widget(action_bar)
+            self.smc_main_layout.add_widget(act_s_scroll)
+        else:
+            self.smc_main_layout.add_widget(action_bar)
+        self.smc_main_layout.add_widget(Widget(size_hint_y=None, height=dp(14) if is_mob else 12))
+        lbl_list = Label(
+            text='LIVE REGISTERED SMC MEMBERS LIST (Tap Row to Edit)',
+            font_size=sp(13.5) if is_mob else 13.5,
+            bold=True,
+            color=(0.05, 0.25, 0.45, 1),
+            size_hint_y=None,
+            height=dp(30) if is_mob else 25,
+            halign='left'
+        )
+        lbl_list.bind(size=lbl_list.setter('text_size'))
+        self.smc_main_layout.add_widget(lbl_list)
+
+        table_scroll = ScrollView(size_hint=(1, None) if is_mob else (1, 1), height=dp(280) if is_mob else 250, do_scroll_x=True, do_scroll_y=True)
+        grid_table = GridLayout(cols=7, spacing=(1, 1), size_hint_x=None, size_hint_y=None, padding=2)
+        grid_table.bind(minimum_height=grid_table.setter('height'))
+
+        col_w = [dp(50), dp(155), dp(155), dp(135), dp(110), dp(72), dp(60)] if is_mob else [48, 165, 165, 140, 115, 72, 58]
+
+        grid_table.width = sum(col_w)
+        for i, w_slot in enumerate(col_w):
+            grid_table.cols_minimum[i] = w_slot
+
+        with grid_table.canvas.before:
+            Color(0.35, 0.35, 0.35, 1)
+            grid_table.rect = Rectangle(size=grid_table.size, pos=grid_table.pos)
+        grid_table.bind(size=lambda ins, val: setattr(grid_table.rect, 'size', ins.size), pos=lambda ins, val: setattr(grid_table.rect, 'pos', ins.pos))
+
+        def make_hdr_cell(txt, col_idx):
+            lbl = Label(text=txt, color=(1, 1, 1, 1), bold=True, font_size=sp(11.5) if is_mob else 11, size_hint_x=None, width=col_w[col_idx], size_hint_y=None, height=dp(40) if is_mob else 34, halign='center', valign='middle')
+            with lbl.canvas.before:
+                Color(0.05, 0.25, 0.45, 1)
+                lbl.rect = Rectangle(size=lbl.size, pos=lbl.pos)
+            lbl.bind(size=lambda ins, val: setattr(lbl.rect, 'size', ins.size), pos=lambda ins, val: setattr(lbl.rect, 'pos', ins.pos))
+            return lbl
+
+        hdrs = ['Sr. No.', 'Name', "Father's/Husband's Name", 'Designation', 'Mobile No.', 'Photo', 'Action']
+        for i, h in enumerate(hdrs):
+            grid_table.add_widget(make_hdr_cell(h, i))
+
+        def select_smc_row_for_edit(row_d):
+            self.is_smc_update_mode = True
+            s_no_v = str(row_d.get('S.No.', '1')).split('.')[0].strip()
+            self.target_smc_sno_key = s_no_v
+            self.smc_fields['Sr. No. (Auto)'].text = s_no_v
+
+            desig_v = str(row_d.get('Designation', 'Parent Member')).strip()
+            if desig_v in all_designations:
+                self.smc_fields['Designation'].text = desig_v
+
+            self.smc_fields['Member Name'].text = str(row_d.get('Member Name', '')).strip()
+            g_v = str(row_d.get('Gender', 'Male')).strip()
+            if g_v in ('Male', 'Female'):
+                self.smc_fields['Gender'].text = g_v
+            self.smc_fields["Father's / Husband's Name"].text = str(row_d.get("Father's / Husband's Name", '')).strip()
+
+            if desig_v not in ex_officio_roles:
+                c_nm = str(row_d.get("Parent's Child Name", '')).strip()
+                self.smc_fields["Parent's Child Name"].text = '' if c_nm == '---' else c_nm
+                c_cl = str(row_d.get("Parent's Child Class", 'Class 1')).strip()
+                if c_cl in ('Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5'):
+                    self.smc_fields["Parent's Child Class"].text = c_cl
+
+            self.smc_fields['Aadhaar Number'].text = str(row_d.get('Aadhaar No', '')).split('.')[0].strip()
+            self.smc_fields['Mobile Number'].text = str(row_d.get('Mobile No', '')).split('.')[0].strip()
+
+            p_path = str(row_d.get('Photo Path', '')).strip()
+            if p_path and os.path.exists(p_path):
+                self.smc_photo_path_str = p_path
+                self.smc_photo_widget.source = p_path
+                self.smc_photo_widget.reload()
             else:
-                in_desig = Label(text=str(role_fixed_title), size_hint_x=0.19, color=(0.4, 0.2, 0, 1), bold=True, font_size=sp(12) if is_mob else 12.5)
-                member_card.add_widget(in_desig)
-                
-            current_gender = val_gender if val_gender else 'Male'
-            in_gender = CustomSpinner(text=str(current_gender), values=('Male', 'Female'), size_hint_x=0.11)
-            member_card.add_widget(in_gender); smc_master_tabs_list.append(in_gender)
-            
-            raw_val_str = str(val_mob).strip()
-            raw_mob_str = raw_val_str.split('.')[0] if '.' in raw_val_str else raw_val_str
-            if raw_mob_str == 'nan': raw_mob_str = ''
+                self.smc_photo_path_str = ""
+                self.smc_photo_widget.source = ""
 
-            in_mob = CustomText(text=raw_mob_str, max_chars=10, only_digits=True, multiline=False, size_hint_x=0.16, font_size=13, hint_text="10 Digits")
-            member_card.add_widget(in_mob); smc_master_tabs_list.append(in_mob)
-            
-            p_exist = str(val_p_path).strip()
-            has_valid_pic = bool(p_exist and p_exist.lower() != 'nan' and os.path.exists(p_exist))
-            self.smc_photo_paths_map[d] = p_exist if has_valid_pic else ""
-
-            img_box = Image(
-                source=p_exist if has_valid_pic else get_exe_safe_path('logo.png'),
-                size_hint=(None, None),
-                size=(dp(40), dp(46)) if is_mob else (36, 40),
-                allow_stretch=True,
-                keep_ratio=False
+            btn_save.text = '🆙 UPDATE SMC MEMBER' if is_mob else '🆙 UPDATE EXISTING SMC MEMBER'
+            btn_save.background_color = (0.1, 0.35, 0.7, 1)
+        def make_clickable_cell(txt, bg_c, col_idx, row_dict, is_bold=False):
+            btn = Button(
+                text=txt,
+                color=(0, 0, 0, 1),
+                bold=is_bold,
+                font_size=sp(12) if is_mob else 11.5,
+                size_hint_x=None,
+                width=col_w[col_idx],
+                size_hint_y=None,
+                height=dp(84) if is_mob else 76,
+                background_normal='',
+                background_down=''
             )
-            member_card.add_widget(img_box)
+            with btn.canvas.before:
+                Color(*bg_c)
+                btn.rect = Rectangle(size=btn.size, pos=btn.pos)
+            btn.bind(size=lambda ins, val: setattr(btn.rect, 'size', ins.size), pos=lambda ins, val: setattr(btn.rect, 'pos', ins.pos))
+            btn.bind(on_press=lambda x: select_smc_row_for_edit(row_dict))
+            return btn
 
-            btn_pic = Button(
-                text="CHANGE" if has_valid_pic else "PHOTO",
-                font_size=sp(11) if is_mob else 11,
-                bold=True,
-                size_hint_x=0.12,
-                background_color=(0.1, 0.45, 0.65, 1) if has_valid_pic else (0.3, 0.3, 0.3, 1)
-            )
-            btn_pic.bind(on_press=lambda instance, s_idx=d, im_w=img_box: trigger_live_camera_capture(s_idx, instance, im_w))
-            member_card.add_widget(btn_pic)
-            
-            self.smc_inputs_map[d] = (in_name, in_desig, in_gender, in_mob)
-            vertical_form_box.add_widget(member_card)
-            
-        form_scroll.add_widget(vertical_form_box)
-        self.smc_main_layout.add_widget(form_scroll)
-        self.smc_main_layout.add_widget(Widget(size_hint_y=None, height=dp(8) if is_mob else 10))
-        
-        bottom_btn_layout = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 45, spacing=dp(10) if is_mob else 20, padding=(dp(6), 0) if is_mob else (40, 0, 40, 0))
-        btn_print_report = Button(text='PRINT PDF' if is_mob else '🖨️ GENERATE & PRINT COMPREHENSIVE PDF REPORT', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5)
-        btn_lock_save = Button(text='SAVE SMC DATA' if is_mob else '💾 LOCK & SAVE ALL MEMBERS DATA TO DATABASE', background_color=(0.02, 0.45, 0.2, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5)
-        
-        btn_print_report.bind(on_press=lambda x: self.generate_smc_report_pdf())
-        btn_lock_save.bind(on_press=self.action_save_smc_members_data)
-        
-        bottom_btn_layout.add_widget(btn_print_report)
-        bottom_btn_layout.add_widget(btn_lock_save)
-        self.smc_main_layout.add_widget(bottom_btn_layout)
-        
-        smc_master_tabs_list.extend([btn_print_report, btn_lock_save])
+        def delete_smc_row(target_sno):
+            try:
+                df_old = pd.read_excel(SMC_FILE, dtype=str)
+                kept_rows = []
+                for _, r_o in df_old.iterrows():
+                    r_sess = str(r_o.get('Session', '')).strip()
+                    r_sno = str(r_o.get('S.No.', '')).strip().split('.')[0].strip()
+                    if not (r_sess == current_session and r_sno == str(target_sno).strip()):
+                        kept_rows.append(dict(r_o))
+                pd.DataFrame(kept_rows, columns=df_old.columns).to_excel(SMC_FILE, index=False)
+                if hasattr(self, '_excel_ram_cache'):
+                    self._excel_ram_cache = {}
+                self.popup('Deleted', f'SMC Member Sr. No. {target_sno} deleted!')
+                self.refresh_smc_members_grid()
+            except Exception as ex:
+                self.popup('Error', f"Delete Failed: {str(ex)}")
+
+        sorted_existing = sorted(existing_records, key=lambda x: int(float(x.get('S.No.', 99))) if str(x.get('S.No.', '')).replace('.', '', 1).isdigit() else 99)
+
+        for r_idx, row in enumerate(sorted_existing):
+            c_bg = (0.98, 0.98, 0.98, 1) if r_idx % 2 == 0 else (0.92, 0.94, 0.96, 1)
+            sno_clean = str(row.get('S.No.', r_idx + 1)).split('.')[0].strip()
+            mob_clean = str(row.get('Mobile No', '')).split('.')[0].strip()
+
+            grid_table.add_widget(make_clickable_cell(sno_clean, c_bg, 0, row, is_bold=True))
+            grid_table.add_widget(make_clickable_cell(row.get('Member Name', ''), c_bg, 1, row, is_bold=True))
+            grid_table.add_widget(make_clickable_cell(row.get("Father's / Husband's Name", ''), c_bg, 2, row))
+            grid_table.add_widget(make_clickable_cell(row.get('Designation', ''), c_bg, 3, row))
+            grid_table.add_widget(make_clickable_cell(mob_clean, c_bg, 4, row))
+
+            photo_cell = BoxLayout(size_hint_x=None, width=col_w[5], size_hint_y=None, height=dp(84) if is_mob else 76, padding=dp(3))
+            with photo_cell.canvas.before:
+                Color(*c_bg)
+                photo_cell.rect = Rectangle(size=photo_cell.size, pos=photo_cell.pos)
+            photo_cell.bind(size=lambda ins, val: setattr(photo_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(photo_cell.rect, 'pos', ins.pos))
+
+            p_pth = str(row.get('Photo Path', '')).strip()
+            if p_pth and os.path.exists(p_pth):
+                im_thumb = Image(source=p_pth, allow_stretch=True, keep_ratio=False)
+                photo_cell.add_widget(im_thumb)
+            else:
+                photo_cell.add_widget(Label(text='No Pic', color=(0.4, 0.4, 0.4, 1), font_size=sp(10) if is_mob else 10))
+            grid_table.add_widget(photo_cell)
+
+            btn_cell = BoxLayout(size_hint_x=None, width=col_w[6], size_hint_y=None, height=dp(84) if is_mob else 76, padding=dp(6))
+            with btn_cell.canvas.before:
+                Color(*c_bg)
+                btn_cell.rect = Rectangle(size=btn_cell.size, pos=btn_cell.pos)
+            btn_cell.bind(size=lambda ins, val: setattr(btn_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(btn_cell.rect, 'pos', ins.pos))
+
+            btn_del = Button(text='🗑', background_color=(0.75, 0.1, 0.1, 1), font_size=sp(13) if is_mob else 11, bold=True)
+            btn_del.bind(on_press=lambda instance, s_key=sno_clean: delete_smc_row(s_key))
+            btn_cell.add_widget(btn_del)
+            grid_table.add_widget(btn_cell)
+
+        table_scroll.add_widget(grid_table)
+        self.smc_main_layout.add_widget(table_scroll)
+
         self.smc_seq = smc_master_tabs_list
         self.smc_popup_focus_index = 0
-
-        def update_smc_local_widget_colors():
-            for w in self.smc_seq:
-                if hasattr(w, 'background_color'): w.background_color = (1, 1, 1, 1)
-                if hasattr(w, 'set_visual_focus'): w.set_visual_focus(False)
-                elif hasattr(w, 'state'): w.state = 'normal'
-                if ('Spinner' in str(type(w)) or 'CustomSpinner' in str(type(w))) and hasattr(w, 'dismiss'):
-                    w.dismiss()
-                    w.is_open = False
-                
-            if self.smc_popup_focus_index < len(self.smc_seq):
-                target_w = self.smc_seq[self.smc_popup_focus_index]
-                target_type = str(type(target_w))
-                if hasattr(target_w, 'set_visual_focus'):
-                    target_w.set_visual_focus(True)
-                if 'CustomText' in target_type or 'TextInput' in target_type:
-                    target_w.background_color = (0.9, 1.0, 0.9, 1)
-                    target_w.focus = True
-                elif 'CustomSpinner' in target_type or 'Spinner' in target_type:
-                    pass 
-                elif 'Button' in target_type:
-                    target_w.state = 'down'
-
-        def smc_local_keyboard_hook(window_instance, key, scancode, codepoint, modifiers):
-            if self.current_view != 'smc_details': return False
-            num_w = len(self.smc_seq)
-            current_w = self.smc_seq[self.smc_popup_focus_index] if self.smc_popup_focus_index < num_w else None
-            
-            if key in (273, 274, 275, 276):
-                if current_w and ('CustomSpinner' in str(type(current_w)) or 'Spinner' in str(type(current_w))):
-                    vals = current_w.values
-                    s_idx = vals.index(current_w.text) if current_w.text in vals else -1
-                    shift_val = -1 if key in (273, 276) else 1
-                    current_w.text = vals[(s_idx + shift_val) % len(vals)]
-                    return True
-                shift = -1 if key in (273, 276) else 1
-                self.smc_popup_focus_index = (self.smc_popup_focus_index + shift) % num_w
-                update_smc_local_widget_colors(); return True
-                
-            elif key in (9, 13, 271):
-                if current_w and ('Button' in str(type(current_w))):
-                    current_w.state = 'normal'
-                    if "PHOTO" in getattr(current_w, 'text', '').upper() or "CHANGE" in getattr(current_w, 'text', '').upper():
-                        if key in (13, 271): 
-                            current_w.trigger_action(); return True
-                    else:
-                        if key in (13, 271): current_w.trigger_action(); return True
-                
-                shift = -1 if 'shift' in modifiers else 1
-                self.smc_popup_focus_index = (self.smc_popup_focus_index + shift) % num_w
-                update_smc_local_widget_colors()
-                return True
-            return False
-
-        from kivy.core.window import Window
-        Window.bind(on_key_down=smc_local_keyboard_hook)
-        from kivy.clock import Clock
-        Clock.schedule_once(lambda dt: update_smc_local_widget_colors(), 0.05)
-
     def action_save_smc_members_data(self, instance):
-        SMC_FILE = 'SMC_Members_Database.xlsx'
-        import os
-        current_session = self.smc_session_spinner.text.strip()
-        smc_records = []
-        
-        try:
-            for s_no, (in_n, in_d, in_g, in_m) in self.smc_inputs_map.items():
-                m_name = in_n.text.strip() if hasattr(in_n, 'text') else str(in_n)
-                m_desig = in_d.text.strip() if hasattr(in_d, 'text') else str(in_d).strip()
-                m_gender = in_g.text.strip() if hasattr(in_g, 'text') else str(in_g)
-                m_mobile = in_m.text.strip() if hasattr(in_m, 'text') else str(in_m)
-                p_path = self.smc_photo_paths_map.get(s_no, "")
-                
-                smc_records.append({
-                    'Session': current_session,
-                    'S.No.': s_no,
-                    'Member Name': m_name,
-                    'Designation': m_desig,
-                    'Gender': m_gender,
-                    'Mobile No': m_mobile,
-                    'Photo Path': p_path
-                })
-                
-            new_df = pd.DataFrame(smc_records)
-            if not os.path.exists(SMC_FILE):
-                new_df.to_excel(SMC_FILE, index=False)
-            else:
-                old_df = pd.read_excel(SMC_FILE, dtype=str)
-                kept_rows = []
-                for _, r_old in old_df.iterrows():
-                    if str(r_old.get('Session', '')).strip() != current_session:
-                        kept_rows.append(dict(r_old))
-                cleaned_old = pd.DataFrame(kept_rows, columns=old_df.columns)
-                pd.concat([cleaned_old, new_df], ignore_index=True).to_excel(SMC_FILE, index=False)
-                
-            self.popup('Success', f'SMC Committee Details saved safely for Session {current_session}!')
-            self.refresh_smc_members_grid()
-        except Exception as e:
-            self.popup('Storage Failed', f"Storage Blocked: {str(e)}")
+        pass
 
+    # 🖨️ 🏛️ [मास्टर पीडीएफ प्रिंटर - 11 ELECTED + 4 EX-OFFICIO MEMBERS WITH PHOTO]
     def generate_smc_report_pdf(self):
         import os
-        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.pagesizes import landscape, A4
+        from reportlab.lib.units import mm
         from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer, Image
         from reportlab.lib.styles import ParagraphStyle
         from reportlab.lib import colors
-        
+
         current_session = self.smc_session_spinner.text.strip()
         SMC_FILE = 'SMC_Members_Database.xlsx'
-        
+
         if not os.path.exists(SMC_FILE):
-            self.popup('Alert', 'SMC Database is empty! Please fill and save data first.'); return
-            
+            self.popup('Alert', 'SMC Database is empty! Please save member details first.')
+            return
+
         try:
+            valid_sessions = {current_session}
+            if current_session == '2026-2028':
+                valid_sessions.add('2026-2027')
+
             df = pd.read_excel(SMC_FILE, dtype=str)
-            filtered_rows = []
+            records_by_sno = {}
             for _, r_smc in df.iterrows():
-                if str(r_smc.get('Session', '')).strip() == current_session:
-                    filtered_rows.append(dict(r_smc))
-            if not filtered_rows: 
-                self.popup('No Data', f'No records found for Session {current_session}.'); return
-                
-            out_pdf_name = f"SMC_Committee_Report_Session_{current_session.replace('-','_')}.pdf"
-            
-            if os.path.exists(out_pdf_name):
-                try: os.rename(out_pdf_name, out_pdf_name)
-                except Exception:
-                    import random; out_pdf_name = f"SMC_Committee_Report_Session_{current_session.replace('-','_')}_{random.randint(10,99)}.pdf"
+                if str(r_smc.get('Session', '')).strip() in valid_sessions:
+                    try:
+                        s_i = int(float(str(r_smc.get('S.No.', 0)).strip()))
+                        records_by_sno[s_i] = {k: ('' if str(v).strip().lower() in ['nan', 'none'] else str(v).strip()) for k, v in dict(r_smc).items()}
+                    except Exception:
+                        pass
 
-            doc_pdf = SimpleDocTemplate(out_pdf_name, pagesize=A4, rightMargin=20, leftMargin=20, topMargin=20, bottomMargin=25)
+            if not records_by_sno:
+                self.popup('No Data', f'No SMC records found for Session {current_session}.')
+                return
+
+            out_pdf_name = f"SMC_Committee_Register_{current_session.replace('-', '_')}.pdf"
+            doc_pdf = SimpleDocTemplate(out_pdf_name, pagesize=landscape(A4), rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=18)
             pdf_story = []
-            
-            NAVY_THEME = colors.HexColor("#0A3663"); LIGHT_BLUE = colors.HexColor("#F4F8FA")
-            h_main = ParagraphStyle('H_M_S', fontName='Helvetica-Bold', fontSize=17, leading=21, textColor=NAVY_THEME, alignment=1)
-            h_sub = ParagraphStyle('H_S_S', fontName='Helvetica-Bold', fontSize=10.5, leading=14, textColor=colors.black, alignment=1)
-            th_style = ParagraphStyle('T_H_S', fontName='Helvetica-Bold', fontSize=9, leading=12, textColor=colors.white, alignment=1)
-            td_bold = ParagraphStyle('T_D_B_S', fontName='Helvetica-Bold', fontSize=9, leading=13, textColor=colors.black, alignment=1)
-            td_norm = ParagraphStyle('T_D_N_S', fontName='Helvetica', fontSize=9, leading=13, textColor=colors.black, alignment=1)
-            
-            pdf_story.append(Spacer(1, 15))
-            pdf_story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h_main))
-            pdf_story.append(Paragraph(f"<b>SCHOOL MANAGEMENT COMMITTEE (SMC) MEMBERS DISCLOSURE REGISTER<br/>ACADEMIC SESSION: {current_session}</b>", h_sub))
-            pdf_story.append(Spacer(1, 20))
-            
-            reg_headers = [Paragraph("<b>S.No.</b>", th_style), Paragraph("<b>NAME OF MEMBER</b>", th_style), Paragraph("<b>DESIGNATION ROLE</b>", th_style), Paragraph("<b>GENDER</b>", th_style), Paragraph("<b>MOBILE NO.</b>", th_style), Paragraph("<b>PHOTO</b>", th_style)]
-            reg_table_rows = [reg_headers]
-            
-            def get_sno_int(r_item):
-                try: return int(float(str(r_item.get('S.No.', 1)).strip()))
-                except Exception: return 99
 
-            sorted_rows = sorted(filtered_rows, key=get_sno_int)
-            
-            display_counter = 1
-            for r in sorted_rows:
-                s_no_actual = get_sno_int(r)
-                if display_counter == 12:
-                    reg_table_rows.append([Paragraph("<b>---</b>", td_bold), Paragraph("<b>EX-OFFICIO OFFICERS & GOVT MEMBERS LIST</b>", td_bold), Paragraph("<b>GOVT OFFICIALS</b>", td_bold), Paragraph("<b>---</b>", td_bold), Paragraph("<b>---</b>", td_bold), Paragraph("<b>---</b>", td_bold)])
-                
-                print_s_no = str(s_no_actual) if s_no_actual < 12 else str(s_no_actual - 11)
-                is_vip_role = s_no_actual in [1, 12]
-                
-                raw_mob = str(r.get('Mobile No', '')).strip()
-                if raw_mob.endswith('.0'): raw_mob = raw_mob[:-2]
-                if not raw_mob or raw_mob == 'nan': raw_mob = '---'
-                
-                p_path = str(r.get('Photo Path', '')).strip()
-                if p_path and os.path.exists(p_path):
-                    try: img_widget = Image(p_path, width=32, height=36)
-                    except Exception: img_widget = Paragraph("<i>No Pic</i>", td_norm)
-                else:
-                    img_widget = Paragraph("<i>No Pic</i>", td_norm)
-                
-                reg_table_rows.append([
-                    Paragraph(print_s_no, td_bold),
-                    Paragraph(str(r.get('Member Name', '')).upper() if str(r.get('Member Name', '')).strip() and str(r.get('Member Name', '')) != 'nan' else "<i>(VACANT)</i>", td_bold if is_vip_role else td_norm),
-                    Paragraph(str(r.get('Designation', '')), td_bold if is_vip_role else td_norm),
-                    Paragraph(str(r.get('Gender', 'Male')).upper(), td_norm),
-                    Paragraph(raw_mob, td_norm),
-                    img_widget
-                ])
-                display_counter += 1
-                
-            t_register = Table(reg_table_rows, colWidths=[32, 168, 130, 55, 105, 60], repeatRows=1)
-            t_style_rules = [
-                ('GRID', (0,0), (-1,-1), 1, colors.HexColor("#4A4A4A")), ('BOX', (0,0), (-1,-1), 1.5, NAVY_THEME),
-                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('BACKGROUND', (0,0), (-1,0), NAVY_THEME), ('ALIGN', (0,0), (-1,-1), 'CENTER'),
-                ('TOPPADDING', (0,0), (-1,-1), 5), ('BOTTOMPADDING', (0,0), (-1,-1), 5)
+            NAVY_THEME = colors.HexColor("#0A3663")
+            SUB_THEME = colors.HexColor("#1B4F72")
+            LIGHT_BLUE = colors.HexColor("#F2F7FB")
+
+            h_main = ParagraphStyle('H_M_S', fontName='Helvetica-Bold', fontSize=17, leading=21, textColor=NAVY_THEME, alignment=1)
+            h_sub = ParagraphStyle('H_S_S', fontName='Helvetica-Bold', fontSize=10, leading=13, textColor=colors.black, alignment=1)
+            sec_style = ParagraphStyle('SEC_S', fontName='Helvetica-Bold', fontSize=10.5, leading=13, textColor=colors.white, alignment=1)
+            th_style = ParagraphStyle('T_H_S', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=colors.white, alignment=1)
+            td_bold = ParagraphStyle('T_D_B_S', fontName='Helvetica-Bold', fontSize=8, leading=10.5, textColor=colors.black, alignment=1)
+            td_norm = ParagraphStyle('T_D_N_S', fontName='Helvetica', fontSize=8, leading=10.5, textColor=colors.black, alignment=1)
+
+            pdf_story.append(Spacer(1, 8))
+            pdf_story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h_main))
+            pdf_story.append(Paragraph(f"<b>SCHOOL MANAGEMENT COMMITTEE (SMC) CONSTITUTION REGISTER (SESSION: {current_session})</b>", h_sub))
+            pdf_story.append(Spacer(1, 10))
+
+            # --- PART A: 11 ELECTED MEMBERS ---
+            sec1 = Table([[Paragraph("<b>PART - A : SMC ELECTED PARENT / GUARDIAN MEMBERS (11 MEMBERS)</b>", sec_style)]], colWidths=[812], rowHeights=[20])
+            sec1.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), SUB_THEME), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
+            pdf_story.append(sec1)
+
+            elected_headers = [
+                Paragraph("<b>Sr.</b>", th_style),
+                Paragraph("<b>MEMBER NAME</b>", th_style),
+                Paragraph("<b>FATHER / HUSBAND NAME</b>", th_style),
+                Paragraph("<b>DESIGNATION</b>", th_style),
+                Paragraph("<b>GENDER</b>", th_style),
+                Paragraph("<b>CHILD NAME</b>", th_style),
+                Paragraph("<b>CLASS</b>", th_style),
+                Paragraph("<b>AADHAAR NO.</b>", th_style),
+                Paragraph("<b>MOBILE NO.</b>", th_style),
+                Paragraph("<b>PHOTO</b>", th_style)
             ]
-            
-            for i in range(1, len(reg_table_rows)):
-                try:
-                    if "EX-OFFICIO" in str(reg_table_rows[i][1].text):
-                        t_style_rules.append(('BACKGROUND', (0, i), (-1, i), colors.HexColor("#E3F2FD"))); continue
-                except Exception: pass
-                if i % 2 == 0: t_style_rules.append(('BACKGROUND', (0, i), (-1, i), LIGHT_BLUE))
-                    
-            t_register.setStyle(TableStyle(t_style_rules))
-            pdf_story.append(t_register); pdf_story.append(Spacer(1, 45))
-            
-            w_sig_panel = 275
-            t_sig = Table([[Paragraph("________________________", td_bold), Paragraph("________________________", td_bold)], [Paragraph("SMC SECRETARY (H.M.)", td_bold), Paragraph("SMC CHAIRMAN SIGNATURE", td_bold)]], colWidths=[w_sig_panel, w_sig_panel])
-            t_sig.setStyle(TableStyle([('GRID', (0,0), (-1,-1), 0, colors.white), ('VALIGN', (0,0), (-1,-1), 'BOTTOM'), ('ALIGN', (0,0), (-1,-1), 'CENTER'), ('TOPPADDING', (0,0), (-1,-1), 10)]))
+            elected_rows = [elected_headers]
+
+            for idx in range(1, 12):
+                r = records_by_sno.get(idx, {})
+                m_nm = r.get('Member Name', '').upper() or '--- (VACANT) ---'
+                f_nm = r.get("Father's / Husband's Name", '').upper() or '---'
+                desig = r.get('Designation', 'Chairman' if idx == 1 else ('Vice-Chairman' if idx == 2 else 'Parent Member'))
+                gen = r.get('Gender', '---').upper() or '---'
+                ch_nm = r.get("Parent's Child Name", '').upper() or '---'
+                ch_cl = r.get("Parent's Child Class", '---') or '---'
+                adh = str(r.get('Aadhaar No', '---')).split('.')[0].strip() or '---'
+                mob = str(r.get('Mobile No', '---')).split('.')[0].strip() or '---'
+
+                p_path = r.get('Photo Path', '').strip()
+                if p_path and os.path.exists(p_path):
+                    try:
+                        img_w = Image(p_path, width=15*mm, height=20*mm)
+                    except Exception:
+                        img_w = Paragraph("<i>No Pic</i>", td_norm)
+                else:
+                    img_w = Paragraph("<i>No Pic</i>", td_norm)
+
+                elected_rows.append([
+                    Paragraph(str(idx), td_bold),
+                    Paragraph(m_nm, td_bold if idx in [1, 2] else td_norm),
+                    Paragraph(f_nm, td_norm),
+                    Paragraph(desig, td_bold if idx in [1, 2] else td_norm),
+                    Paragraph(gen, td_norm),
+                    Paragraph(ch_nm, td_norm),
+                    Paragraph(ch_cl, td_norm),
+                    Paragraph(adh, td_norm),
+                    Paragraph(mob, td_norm),
+                    img_w
+                ])
+            t_elected = Table(elected_rows, colWidths=[28, 120, 120, 95, 50, 105, 52, 92, 85, 65], repeatRows=1)
+            st_elected = [
+                ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (-1, 0), NAVY_THEME),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('TOPPADDING', (0, 0), (-1, -1), 3),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 3)
+            ]
+            for i in range(1, len(elected_rows)):
+                if i % 2 == 0:
+                    st_elected.append(('BACKGROUND', (0, i), (-1, i), LIGHT_BLUE))
+            t_elected.setStyle(TableStyle(st_elected))
+            pdf_story.append(t_elected)
+            pdf_story.append(Spacer(1, 10))
+
+            # --- PART B: 4 EX-OFFICIO MEMBERS ---
+            sec2 = Table([[Paragraph("<b>PART - B : SMC EX-OFFICIO GOVT. / LOCAL BODY MEMBERS (4 MEMBERS)</b>", sec_style)]], colWidths=[812], rowHeights=[20])
+            sec2.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), SUB_THEME), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
+            pdf_story.append(sec2)
+
+            exo_headers = [
+                Paragraph("<b>Sr.</b>", th_style),
+                Paragraph("<b>OFFICER / MEMBER NAME</b>", th_style),
+                Paragraph("<b>FATHER / HUSBAND NAME</b>", th_style),
+                Paragraph("<b>EX-OFFICIO DESIGNATION</b>", th_style),
+                Paragraph("<b>GENDER</b>", th_style),
+                Paragraph("<b>AADHAAR NO.</b>", th_style),
+                Paragraph("<b>MOBILE NO.</b>", th_style),
+                Paragraph("<b>PHOTO</b>", th_style)
+            ]
+            exo_rows = [exo_headers]
+            default_exo_titles = {12: 'Secretary (H.M.)', 13: 'A.N.M.', 14: 'Lekhpal', 15: 'Ward Member'}
+
+            for e_idx, sno_k in enumerate(range(12, 16), start=1):
+                r = records_by_sno.get(sno_k, {})
+                m_nm = r.get('Member Name', '').upper() or '--- (VACANT) ---'
+                f_nm = r.get("Father's / Husband's Name", '').upper() or '---'
+                desig = r.get('Designation') or default_exo_titles[sno_k]
+                gen = r.get('Gender', '---').upper() or '---'
+                adh = str(r.get('Aadhaar No', '---')).split('.')[0].strip() or '---'
+                mob = str(r.get('Mobile No', '---')).split('.')[0].strip() or '---'
+
+                p_path = r.get('Photo Path', '').strip()
+                if p_path and os.path.exists(p_path):
+                    try:
+                        img_w = Image(p_path, width=15*mm, height=20*mm)
+                    except Exception:
+                        img_w = Paragraph("<i>No Pic</i>", td_norm)
+                else:
+                    img_w = Paragraph("<i>No Pic</i>", td_norm)
+
+                exo_rows.append([
+                    Paragraph(str(e_idx), td_bold),
+                    Paragraph(m_nm, td_bold if sno_k == 12 else td_norm),
+                    Paragraph(f_nm, td_norm),
+                    Paragraph(desig, td_bold),
+                    Paragraph(gen, td_norm),
+                    Paragraph(adh, td_norm),
+                    Paragraph(mob, td_norm),
+                    img_w
+                ])
+
+            t_exo = Table(exo_rows, colWidths=[32, 160, 155, 135, 65, 105, 95, 65], repeatRows=1)
+            st_exo = [
+                ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (-1, 0), NAVY_THEME),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('TOPPADDING', (0, 0), (-1, -1), 3),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 3)
+            ]
+            for i in range(1, len(exo_rows)):
+                if i % 2 == 0:
+                    st_exo.append(('BACKGROUND', (0, i), (-1, i), LIGHT_BLUE))
+            t_exo.setStyle(TableStyle(st_exo))
+            pdf_story.append(t_exo)
+            pdf_story.append(Spacer(1, 22))
+
+            t_sig = Table(
+                [
+                    [Paragraph("________________________", td_bold), Paragraph("________________________", td_bold)],
+                    [Paragraph("SMC SECRETARY (HEADMASTER)", td_bold), Paragraph("SMC CHAIRMAN SIGNATURE", td_bold)]
+                ],
+                colWidths=[406, 406]
+            )
+            t_sig.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'BOTTOM'), ('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
             pdf_story.append(t_sig)
-            
+
             def draw_smc_decorations(canvas, document):
                 canvas.saveState()
-                if os.path.exists(get_exe_safe_path("basic.png")): canvas.drawImage(get_exe_safe_path("basic.png"), 20, 768, width=54, height=52, mask='auto')
+                if os.path.exists(get_exe_safe_path("basic.png")):
+                    canvas.drawImage(get_exe_safe_path("basic.png"), 20, 535, width=48, height=46, mask='auto')
                 logo_p = get_exe_safe_path("logo.png")
                 if os.path.exists(logo_p):
-                    canvas.drawImage(logo_p, 520, 768, width=54, height=52, mask='auto')
-                    canvas.saveState(); canvas.setFillAlpha(0.04); canvas.drawImage(logo_p, 172, 280, width=250, height=250, mask='auto'); canvas.restoreState()
+                    canvas.drawImage(logo_p, 770, 535, width=48, height=46, mask='auto')
+                    canvas.saveState()
+                    canvas.setFillAlpha(0.04)
+                    canvas.drawImage(logo_p, 296, 150, width=250, height=250, mask='auto')
+                    canvas.restoreState()
                 canvas.restoreState()
-                
+
             doc_pdf.build(pdf_story, onFirstPage=draw_smc_decorations)
-            self.popup('Report Hub', f"SMC Report Compiled Successfully under New Layout!\nSaved: {out_pdf_name}")
+            self.popup('Report Hub', f"SMC Register (11 Elected + 4 Ex-Officio) PDF Compiled!\nSaved: {out_pdf_name}")
             open_file_cross_platform(out_pdf_name)
-        except Exception as ex: self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
-    # =========================================================================
+        except Exception as ex:
+            self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
+
+     # =========================================================================
     # 🏛️ MASTER MODULE: COOK-CUM-HELPER DETAILS WITH LIVE WEBCAM & PURE WHITE UI
     # =========================================================================
     def load_cook_details_view(self):
@@ -6947,17 +7356,31 @@ class DashboardScreen(Screen):
         from kivy.uix.label import Label
         from kivy.uix.button import Button
         from kivy.uix.image import Image
-        
-        current_session = self.cook_session_spinner.text.strip()
-        
-        master_form_box = BoxLayout(orientation='vertical' if is_mob else 'horizontal', size_hint_y=None, height=dp(565) if is_mob else 310, spacing=dp(12) if is_mob else 15, padding=5)
+        from kivy.uix.spinner import Spinner
 
-        left_form = GridLayout(cols=2, spacing=(dp(8), dp(8)) if is_mob else (12, 10), size_hint=(1, None) if is_mob else (0.60, 1), height=dp(395) if is_mob else 300, padding=5)
+        current_session = self.cook_session_spinner.text.strip()
+
+        master_form_box = BoxLayout(
+            orientation='vertical' if is_mob else 'horizontal',
+            size_hint_y=None,
+            height=dp(625) if is_mob else 350,
+            spacing=dp(12) if is_mob else 15,
+            padding=5
+        )
+
+        left_form = GridLayout(
+            cols=2,
+            spacing=(dp(8), dp(8)) if is_mob else (12, 10),
+            size_hint=(1, None) if is_mob else (0.60, 1),
+            height=dp(450) if is_mob else 340,
+            padding=5
+        )
         cook_master_tabs_list = [self.cook_session_spinner]
         self.cook_fields = {}
 
         fields_config = [
             ('Name of MDM Cook', 'text', 'Enter Cook Name', None),
+            ("Husband's Name", 'text', "Enter Husband's Name", None),
             ('Gender / Sex', 'spinner', ('Female', 'Male'), None),
             ('Date of Birth', 'text', 'DD-MM-YYYY', 10),
             ('Bank Account No', 'text', 'Max 16 Digits', 16),
@@ -6968,11 +7391,12 @@ class DashboardScreen(Screen):
         ]
 
         for label_text, f_type, placeholder, char_limit in fields_config:
-            lbl_c = Label(text=label_text, color=(0,0,0,1), bold=True, font_size=sp(12.5) if is_mob else 13, halign='left', valign='middle')
+            lbl_c = Label(text=label_text, color=(0, 0, 0, 1), bold=True, font_size=sp(12.5) if is_mob else 13, halign='left', valign='middle')
             lbl_c.bind(size=lbl_c.setter('text_size'))
             left_form.add_widget(lbl_c)
             if f_type == 'spinner':
-                spin = CustomSpinner(text=str(placeholder), values=placeholder, size_hint_y=None, height=dp(42) if is_mob else 36)
+                default_v = placeholder[0] if isinstance(placeholder, tuple) else str(placeholder)
+                spin = CustomSpinner(text=default_v, values=placeholder, size_hint_y=None, height=dp(42) if is_mob else 36)
                 left_form.add_widget(spin); cook_master_tabs_list.append(spin)
                 self.cook_fields[label_text] = spin
             else:
@@ -6981,19 +7405,23 @@ class DashboardScreen(Screen):
                 left_form.add_widget(txt); cook_master_tabs_list.append(txt)
                 self.cook_fields[label_text] = txt
 
-        # 📸 [भाग 2]: फोटो पैनल (मोबाइल पर बड़ा फोटो बॉक्स और कॉम्पैक्ट बटन्स)
-        right_photo_panel = BoxLayout(orientation='horizontal' if is_mob else 'vertical', size_hint=(1, None) if is_mob else (0.40, 1), height=dp(145) if is_mob else 300, padding=dp(8) if is_mob else 10, spacing=dp(12) if is_mob else 10)
+        right_photo_panel = BoxLayout(
+            orientation='horizontal' if is_mob else 'vertical',
+            size_hint=(1, None) if is_mob else (0.40, 1),
+            height=dp(145) if is_mob else 340,
+            padding=dp(8) if is_mob else 10,
+            spacing=dp(12) if is_mob else 10
+        )
         with right_photo_panel.canvas.before:
             Color(0.95, 0.96, 0.98, 1)
             right_photo_panel.rect = Rectangle(size=right_photo_panel.size, pos=right_photo_panel.pos)
         right_photo_panel.bind(size=lambda ins, val: setattr(right_photo_panel.rect, 'size', ins.size), pos=lambda ins, val: setattr(right_photo_panel.rect, 'pos', ins.pos))
-        
+
         if not is_mob:
             right_photo_panel.add_widget(Label(text='📸 MDM COOK PHOTO CONTROLLER', font_size=13, bold=True, color=(0.05, 0.25, 0.45, 1), size_hint_y=None, height=25))
-        
+
         self.cook_photo_widget = Image(source='', size_hint=(None, None), size=(dp(110), dp(132)) if is_mob else (110, 120), allow_stretch=True, keep_ratio=False, pos_hint={'center_x': 0.5, 'center_y': 0.5})
         right_photo_panel.add_widget(self.cook_photo_widget)
-        
         self.cook_photo_path_str = ""
 
         def _get_cook_photo_path():
@@ -7003,18 +7431,17 @@ class DashboardScreen(Screen):
             c_id = self.cook_fields['Aadhar Number'].text.strip() or self.cook_fields['Bank Account No'].text.strip()
             id_suffix = f"_{c_id[-4:]}" if len(c_id) >= 4 else (f"_{c_id}" if c_id else "")
             return os.path.abspath(os.path.join('Cook_Photos', f"Cook_{clean_c_nm}{id_suffix}.jpg"))
-        
+
         btn_capture_live = Button(text="CAMERA" if is_mob else "📸 LIVE Snap Camera", font_size=sp(12) if is_mob else 11, bold=True, size_hint=(None, None) if is_mob else (1, None), width=dp(105), height=dp(38) if is_mob else 36, background_color=(0.1, 0.45, 0.65, 1))
         def local_snap_action(instance):
             dest_path = _get_cook_photo_path()
-
             if kivy_platform == 'win':
                 try:
                     import cv2
                     cam = cv2.VideoCapture(0)
                     if not cam.isOpened():
                         raise Exception("Camera missing")
-                    self.popup('Camera Guide', "LIVE WEBCAM ACTIVE!\n\n1. Look at camera\n2. Press 'SPACEBAR' to capture photo\n3. Press 'ESC' to exit")
+                    self.popup('Camera Guide', "LIVE WEBCAM ACTIVE!\n\n1. Look at camera\n2. Press 'SPACEBAR' to capture\n3. Press 'ESC' to exit")
                     while True:
                         ret, frame = cam.read()
                         if not ret: break
@@ -7027,7 +7454,7 @@ class DashboardScreen(Screen):
                             self.cook_photo_path_str = comp_p
                             self.cook_photo_widget.source = comp_p
                             self.cook_photo_widget.reload()
-                            btn_capture_live.text = "✅ SNAP CAPTURED"
+                            btn_capture_live.text = "CAPTURED"
                             btn_capture_live.background_color = (0.02, 0.45, 0.2, 1)
                             break
                     cam.release(); cv2.destroyAllWindows()
@@ -7040,7 +7467,6 @@ class DashboardScreen(Screen):
                     self.cook_photo_widget.reload()
                     btn_capture_live.text = "CAPTURED"
                     btn_capture_live.background_color = (0.02, 0.45, 0.2, 1)
-
                 capture_mobile_camera_safe(dest_path, on_cook_cam_ok, self.popup)
         btn_capture_live.bind(on_press=local_snap_action)
 
@@ -7054,18 +7480,13 @@ class DashboardScreen(Screen):
                         self.cook_photo_path_str = comp_p
                         self.cook_photo_widget.source = comp_p
                         self.cook_photo_widget.reload()
-                        btn_browse_gallery.text = "ATTACHED" if is_mob else "✅ ATTACHED"
+                        btn_browse_gallery.text = "ATTACHED"
                         btn_browse_gallery.background_color = (0.02, 0.45, 0.2, 1)
                     except Exception:
                         pass
-
-            select_file_cross_platform(
-                "Select Cook Photo",
-                [("Image Files", "*.png *.jpg *.jpeg *.bmp")],
-                on_cook_photo_picked
-            )
+            select_file_cross_platform("Select Cook Photo", [("Image Files", "*.png *.jpg *.jpeg *.bmp")], on_cook_photo_picked)
         btn_browse_gallery.bind(on_press=local_browse_action)
-        
+
         if is_mob:
             cam_btns_col = BoxLayout(orientation='vertical', spacing=dp(10), padding=(0, dp(12)))
             cam_btns_col.add_widget(btn_capture_live)
@@ -7083,7 +7504,6 @@ class DashboardScreen(Screen):
 
         self.cook_main_layout.add_widget(master_form_box)
         
-        # 📑 [भाग 3]: ऐक्शन बटन्स बार (मोबाइल पर स्क्रॉल पट्टी सहित)
         action_bar = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 45, spacing=dp(10) if is_mob else 15, padding=(dp(4), 0) if is_mob else (30, 0, 30, 0))
         if is_mob:
             action_bar.size_hint_x = None
@@ -7092,7 +7512,7 @@ class DashboardScreen(Screen):
         btn_save = Button(text='💾 SAVE & ADD NEW COOK' if is_mob else '💾 SAVE & ADD NEW COOK RECORD', background_color=(0.02, 0.45, 0.2, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(185))
         btn_clear = Button(text='🧹 CLEAR FORM' if is_mob else '🧹 CLEAR FORM FIELDS', background_color=(0.6, 0.1, 0.1, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(135))
         btn_print = Button(text='🖨️ PRINT PDF REPORT' if is_mob else '🖨️ PRINT STAFF-STYLE COMPREHENSIVE PDF REPORT', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(175))
-        
+
         self.is_cook_update_mode_active = False
         self.target_update_account_no_key = ""
 
@@ -7105,23 +7525,25 @@ class DashboardScreen(Screen):
             self.target_update_account_no_key = ""
             btn_save.text = '💾 SAVE & ADD NEW COOK' if is_mob else '💾 SAVE & ADD NEW COOK RECORD'
             btn_save.background_color = (0.02, 0.45, 0.2, 1)
-            btn_capture_live.text = "📸 CAMERA" if is_mob else "📸 LIVE Snap Camera"
+            btn_capture_live.text = "CAMERA" if is_mob else "📸 LIVE Snap Camera"
             btn_capture_live.background_color = (0.1, 0.45, 0.65, 1)
-            btn_browse_gallery.text = "🖼️ GALLERY" if is_mob else "🖼️ BROWSE FROM GALLERY"
+            btn_browse_gallery.text = "GALLERY" if is_mob else "🖼️ BROWSE FROM GALLERY"
             btn_browse_gallery.background_color = (0.2, 0.2, 0.2, 1)
 
         def save_or_update_cook_entry_to_database(instance):
             c_name = self.cook_fields['Name of MDM Cook'].text.strip()
+            c_husb = self.cook_fields["Husband's Name"].text.strip()
             c_acc = self.cook_fields['Bank Account No'].text.strip()
             c_mob = self.cook_fields['Mobile Number'].text.strip()
-            
+
             if not c_name: self.popup('Validation Error', 'Error: Cook Name cannot be blank!'); return
             if not c_acc: self.popup('Validation Error', 'Error: Bank Account Number is required!'); return
             if len(c_mob) != 10: self.popup('Validation Error', 'Error: Mobile Number must be 10 digits!'); return
-            
+
             new_record = {
                 'Session': current_session,
                 'Cook Name': c_name.upper(),
+                "Husband's Name": c_husb.upper(),
                 'Gender': self.cook_fields['Gender / Sex'].text.strip(),
                 'DOB': self.cook_fields['Date of Birth'].text.strip(),
                 'Account No': c_acc,
@@ -7144,70 +7566,71 @@ class DashboardScreen(Screen):
                         r_a = str(r_old.get('Account No', '')).strip().replace('.0', '')
                         if not (r_s == current_session and r_a == acc_to_drop):
                             kept_rows.append(dict(r_old))
-                    cleaned_old = pd.DataFrame(kept_rows, columns=df_old.columns)
+                    cleaned_old = pd.DataFrame(kept_rows, columns=list(new_record.keys()))
                     pd.concat([cleaned_old, df_new], ignore_index=True).to_excel(COOK_FILE, index=False)
-                
-                msg = f"Cook '{c_name}' successfully UPDATED in Database!" if self.is_cook_update_mode_active else f"Cook '{c_name}' successfully SAVED into Database!"
+
+                msg = f"Cook '{c_name}' successfully UPDATED!" if self.is_cook_update_mode_active else f"Cook '{c_name}' successfully SAVED!"
                 self.popup('Success', msg)
                 clear_cook_form_fields(); self.refresh_cook_members_grid()
-            except Exception as e: 
+            except Exception as e:
                 self.popup('Failed', f"Storage Blocked: {str(e)}")
 
         btn_save.bind(on_press=save_or_update_cook_entry_to_database)
         btn_clear.bind(on_press=clear_cook_form_fields)
         btn_print.bind(on_press=lambda x: self.generate_cook_report_pdf())
-        
+
         action_bar.add_widget(btn_save); cook_master_tabs_list.append(btn_save)
         action_bar.add_widget(btn_clear); cook_master_tabs_list.append(btn_clear)
         action_bar.add_widget(btn_print); cook_master_tabs_list.append(btn_print)
-        
+
         if is_mob:
             act_c_scroll = ScrollView(size_hint=(1, None), height=dp(52), do_scroll_x=True, do_scroll_y=False)
             act_c_scroll.add_widget(action_bar)
             self.cook_main_layout.add_widget(act_c_scroll)
         else:
             self.cook_main_layout.add_widget(action_bar)
-            
+
         self.cook_main_layout.add_widget(Widget(size_hint_y=None, height=dp(14) if is_mob else 12))
         lbl_list = Label(text='LIVE REGISTERED MDM COOK LIST (Tap Row to Edit)', font_size=sp(13.5) if is_mob else 13.5, bold=True, color=(0.05, 0.25, 0.45, 1), size_hint_y=None, height=dp(30) if is_mob else 25, halign='left')
         lbl_list.bind(size=lbl_list.setter('text_size'))
         self.cook_main_layout.add_widget(lbl_list)
-        
-        table_scroll = ScrollView(size_hint=(1, None) if is_mob else (1, 1), height=dp(260) if is_mob else 240, do_scroll_x=True, do_scroll_y=True)
-        grid_table = GridLayout(cols=10, spacing=(1, 1), size_hint_x=None, size_hint_y=None, padding=2)
+
+        table_scroll = ScrollView(size_hint=(1, None) if is_mob else (1, 1), height=dp(290) if is_mob else 260, do_scroll_x=True, do_scroll_y=True)
+        grid_table = GridLayout(cols=12, spacing=(1, 1), size_hint_x=None, size_hint_y=None, padding=2)
         grid_table.bind(minimum_height=grid_table.setter('height'))
-        col_w = [dp(50), dp(155), dp(80), dp(95), dp(145), dp(125), dp(105), dp(125), dp(110), dp(65)] if is_mob else [45, 140, 75, 85, 130, 110, 95, 110, 100, 60]
+        col_w = [dp(48), dp(150), dp(150), dp(75), dp(95), dp(140), dp(125), dp(105), dp(125), dp(105), dp(72), dp(60)] if is_mob else [45, 140, 140, 70, 85, 130, 110, 95, 110, 100, 70, 58]
         grid_table.width = sum(col_w)
-        for i, w_slot in enumerate(col_w): 
+        for i, w_slot in enumerate(col_w):
             grid_table.cols_minimum[i] = w_slot
-            
+
         with grid_table.canvas.before:
             Color(0.35, 0.35, 0.35, 1)
             grid_table.rect = Rectangle(size=grid_table.size, pos=grid_table.pos)
         grid_table.bind(size=lambda ins, val: setattr(grid_table.rect, 'size', ins.size), pos=lambda ins, val: setattr(grid_table.rect, 'pos', ins.pos))
-        
+
         def make_hdr_cell(txt, col_idx):
-            lbl = Label(text=txt, color=(1,1,1,1), bold=True, font_size=sp(11.5) if is_mob else 11, size_hint_x=None, width=col_w[col_idx], size_hint_y=None, height=dp(40) if is_mob else 34, halign='center', valign='middle')
-            with lbl.canvas.before: 
+            lbl = Label(text=txt, color=(1, 1, 1, 1), bold=True, font_size=sp(11.5) if is_mob else 11, size_hint_x=None, width=col_w[col_idx], size_hint_y=None, height=dp(40) if is_mob else 34, halign='center', valign='middle')
+            with lbl.canvas.before:
                 Color(0.05, 0.25, 0.45, 1)
                 lbl.rect = Rectangle(size=lbl.size, pos=lbl.pos)
             lbl.bind(size=lambda ins, val: setattr(lbl.rect, 'size', ins.size), pos=lambda ins, val: setattr(lbl.rect, 'pos', ins.pos))
             return lbl
 
-        hdrs = ['S.No', 'Name of Cook', 'Gender', 'D.O.B', 'Account Number', 'Bank Name', 'IFSC Code', 'Aadhar Number', 'Mobile No', 'Action']
-        for i, h in enumerate(hdrs): 
+        hdrs = ['S.No', 'Name of Cook', "Husband's Name", 'Gender', 'D.O.B', 'Account Number', 'Bank Name', 'IFSC Code', 'Aadhar Number', 'Mobile No', 'Photo', 'Action']
+        for i, h in enumerate(hdrs):
             grid_table.add_widget(make_hdr_cell(h, i))
-            
+
         def select_cook_row_for_update_logic(row_data_dict):
-            self.cook_fields['Name of MDM Cook'].text = str(row_data_dict.get('Cook Name', '')).replace('nan','').strip()
-            self.cook_fields['Gender / Sex'].text = str(row_data_dict.get('Gender', 'Female')).replace('nan','Female').strip()
-            self.cook_fields['Date of Birth'].text = str(row_data_dict.get('DOB', '')).replace('nan','').strip()
-            self.cook_fields['Bank Account No'].text = str(row_data_dict.get('Account No', '')).replace('nan','').strip()
-            self.cook_fields['Bank Name'].text = str(row_data_dict.get('Bank Name', '')).replace('nan','').strip()
-            self.cook_fields['Bank IFSC Code'].text = str(row_data_dict.get('IFSC Code', '')).replace('nan','').strip()
-            self.cook_fields['Aadhar Number'].text = str(row_data_dict.get('Aadhar No', '')).replace('nan','').strip()
-            self.cook_fields['Mobile Number'].text = str(row_data_dict.get('Mobile No', '')).replace('nan','').strip()
-            
+            self.cook_fields['Name of MDM Cook'].text = str(row_data_dict.get('Cook Name', '')).replace('nan', '').strip()
+            self.cook_fields["Husband's Name"].text = str(row_data_dict.get("Husband's Name", '')).replace('nan', '').strip()
+            self.cook_fields['Gender / Sex'].text = str(row_data_dict.get('Gender', 'Female')).replace('nan', 'Female').strip()
+            self.cook_fields['Date of Birth'].text = str(row_data_dict.get('DOB', '')).replace('nan', '').strip()
+            self.cook_fields['Bank Account No'].text = str(row_data_dict.get('Account No', '')).replace('nan', '').strip()
+            self.cook_fields['Bank Name'].text = str(row_data_dict.get('Bank Name', '')).replace('nan', '').strip()
+            self.cook_fields['Bank IFSC Code'].text = str(row_data_dict.get('IFSC Code', '')).replace('nan', '').strip()
+            self.cook_fields['Aadhar Number'].text = str(row_data_dict.get('Aadhar No', '')).replace('nan', '').strip()
+            self.cook_fields['Mobile Number'].text = str(row_data_dict.get('Mobile No', '')).replace('nan', '').strip()
+
             p_path = str(row_data_dict.get('Photo Path', '')).strip()
             if p_path and p_path != 'nan' and os.path.exists(p_path):
                 self.cook_photo_path_str = p_path
@@ -7216,15 +7639,15 @@ class DashboardScreen(Screen):
             else:
                 self.cook_photo_path_str = ""
                 self.cook_photo_widget.source = ""
-                
+
             self.is_cook_update_mode_active = True
             self.target_update_account_no_key = str(row_data_dict.get('Account No', '')).strip()
             btn_save.text = '🆙 UPDATE COOK RECORD' if is_mob else '🆙 UPDATE EXISTING COOK RECORD'
             btn_save.background_color = (0.1, 0.35, 0.7, 1)
 
         def make_clickable_data_cell(txt, bg_c, col_idx, row_full_data_dict, is_bold=False):
-            lbl = Button(text=txt, color=(0,0,0,1), bold=is_bold, font_size=sp(12) if is_mob else 11.5, size_hint_x=None, width=col_w[col_idx], size_hint_y=None, height=dp(40) if is_mob else 34, background_normal='', background_down='')
-            with lbl.canvas.before: 
+            lbl = Button(text=txt, color=(0, 0, 0, 1), bold=is_bold, font_size=sp(12) if is_mob else 11.5, size_hint_x=None, width=col_w[col_idx], size_hint_y=None, height=dp(84) if is_mob else 76, background_normal='', background_down='')
+            with lbl.canvas.before:
                 Color(*bg_c)
                 lbl.rect = Rectangle(size=lbl.size, pos=lbl.pos)
             lbl.bind(size=lambda ins, val: setattr(lbl.rect, 'size', ins.size), pos=lambda ins, val: setattr(lbl.rect, 'pos', ins.pos))
@@ -7234,11 +7657,8 @@ class DashboardScreen(Screen):
         if os.path.exists(COOK_FILE):
             try:
                 df_db = pd.read_excel(COOK_FILE, dtype=str)
-                raw_records = []
-                for _, r_c in df_db.iterrows():
-                    if str(r_c.get('Session', '')).strip() == current_session:
-                        raw_records.append(dict(r_c))
-                
+                raw_records = [dict(r_c) for _, r_c in df_db.iterrows() if str(r_c.get('Session', '')).strip() == current_session]
+
                 def delete_cook_row(target_acc, row_num_idx):
                     try:
                         df_old = pd.read_excel(COOK_FILE, dtype=str)
@@ -7252,46 +7672,60 @@ class DashboardScreen(Screen):
                             else:
                                 if idx_o != row_num_idx:
                                     kept_rows.append(dict(r_o))
-                        df_purged = pd.DataFrame(kept_rows, columns=df_old.columns)
-                        df_purged.to_excel(COOK_FILE, index=False)
-                        self.popup('Purged', 'Cook Record deleted safely from Excel Database!')
+                        pd.DataFrame(kept_rows, columns=df_old.columns).to_excel(COOK_FILE, index=False)
+                        self.popup('Purged', 'Cook Record deleted safely!')
                         clear_cook_form_fields()
                         self.refresh_cook_members_grid()
-                    except Exception as ex: 
+                    except Exception as ex:
                         self.popup('Error', f"Purge Blocked: {str(ex)}")
 
                 for r_idx, row in enumerate(raw_records):
                     c_bg = (0.98, 0.98, 0.98, 1) if r_idx % 2 == 0 else (0.92, 0.94, 0.96, 1)
-                    
+
                     def clean_cell_text(val):
                         s = str(val).strip()
                         return "" if (s in ['None', 'nan', 'NaN'] or not s) else s
 
                     grid_table.add_widget(make_clickable_data_cell(str(r_idx + 1), c_bg, 0, row, is_bold=True))
-                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Cook Name', '')), c_bg, 1, row))
-                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Gender', 'Female')), c_bg, 2, row))
-                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('DOB', '')), c_bg, 3, row))
-                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Account No', '')), c_bg, 4, row))
-                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Bank Name', '')), c_bg, 5, row))
-                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('IFSC Code', '')), c_bg, 6, row))
-                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Aadhar No', '')), c_bg, 7, row))
-                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Mobile No', '')), c_bg, 8, row))
-                    
-                    btn_cell = BoxLayout(size_hint_x=None, width=col_w, size_hint_y=None, height=dp(40) if is_mob else 34, padding=2)
-                    with btn_cell.canvas.before: 
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Cook Name', '')), c_bg, 1, row, is_bold=True))
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get("Husband's Name", '')), c_bg, 2, row))
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Gender', 'Female')), c_bg, 3, row))
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('DOB', '')), c_bg, 4, row))
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Account No', '')), c_bg, 5, row))
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Bank Name', '')), c_bg, 6, row))
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('IFSC Code', '')), c_bg, 7, row))
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Aadhar No', '')), c_bg, 8, row))
+                    grid_table.add_widget(make_clickable_data_cell(clean_cell_text(row.get('Mobile No', '')), c_bg, 9, row))
+
+                    photo_cell = BoxLayout(size_hint_x=None, width=col_w[10], size_hint_y=None, height=dp(84) if is_mob else 76, padding=dp(3))
+                    with photo_cell.canvas.before:
+                        Color(*c_bg)
+                        photo_cell.rect = Rectangle(size=photo_cell.size, pos=photo_cell.pos)
+                    photo_cell.bind(size=lambda ins, val: setattr(photo_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(photo_cell.rect, 'pos', ins.pos))
+
+                    p_pth = clean_cell_text(row.get('Photo Path', ''))
+                    if p_pth and os.path.exists(p_pth):
+                        im_thumb = Image(source=p_pth, allow_stretch=True, keep_ratio=False)
+                        photo_cell.add_widget(im_thumb)
+                    else:
+                        photo_cell.add_widget(Label(text='No Pic', color=(0.4, 0.4, 0.4, 1), font_size=sp(10) if is_mob else 10))
+                    grid_table.add_widget(photo_cell)
+
+                    btn_cell = BoxLayout(size_hint_x=None, width=col_w[11], size_hint_y=None, height=dp(84) if is_mob else 76, padding=dp(6))
+                    with btn_cell.canvas.before:
                         Color(*c_bg)
                         btn_cell.rect = Rectangle(size=btn_cell.size, pos=btn_cell.pos)
                     btn_cell.bind(size=lambda ins, val: setattr(btn_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(btn_cell.rect, 'pos', ins.pos))
-                    
+
                     curr_acc_number = clean_cell_text(row.get('Account No', ''))
                     btn_del = Button(text='🗑', background_color=(0.7, 0.1, 0.1, 1), font_size=sp(13) if is_mob else 11, bold=True)
                     btn_del.bind(on_press=lambda instance, acc=curr_acc_number, idx=r_idx: delete_cook_row(acc, idx))
-                    
+
                     btn_cell.add_widget(btn_del)
                     grid_table.add_widget(btn_cell)
-            except Exception as e: 
+            except Exception:
                 pass
- 
+
         table_scroll.add_widget(grid_table)
         self.cook_main_layout.add_widget(table_scroll)
 
@@ -7376,120 +7810,215 @@ class DashboardScreen(Screen):
     def generate_cook_report_pdf(self):
         import os
         from reportlab.lib.pagesizes import landscape, A4
+        from reportlab.lib.units import mm
         from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer, Image
         from reportlab.lib.styles import ParagraphStyle
         from reportlab.lib import colors
-        
+
         current_session = self.cook_session_spinner.text.strip()
         COOK_FILE = 'Cook_Members_Database.xlsx'
-        
+
         if not os.path.exists(COOK_FILE):
             self.popup('Alert', 'Cook Database is empty! Please save data first.'); return
-            
+
         try:
             df = pd.read_excel(COOK_FILE, dtype=str)
-            filtered_rows = []
-            for _, r_c in df.iterrows():
-                if str(r_c.get('Session', '')).strip() == current_session:
-                    filtered_rows.append(dict(r_c))
+            filtered_rows = [dict(r_c) for _, r_c in df.iterrows() if str(r_c.get('Session', '')).strip() == current_session]
             if not filtered_rows:
                 self.popup('No Data', 'No records found.'); return
-                
+
             out_pdf_name = f"MDM_Cook_Helpers_Report_{current_session.replace('-','_')}.pdf"
-            doc_pdf = SimpleDocTemplate(out_pdf_name, pagesize=landscape(A4), rightMargin=20, leftMargin=20, topMargin=20, bottomMargin=25)
+            doc_pdf = SimpleDocTemplate(out_pdf_name, pagesize=landscape(A4), rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=20)
             pdf_story = []
-            
+
             BROWN_THEME = colors.HexColor("#7A3E00"); LIGHT_GOLD = colors.HexColor("#FFF8E7")
             h_main = ParagraphStyle('H_M_C', fontName='Helvetica-Bold', fontSize=18, leading=22, textColor=BROWN_THEME, alignment=1)
             h_sub = ParagraphStyle('H_S_C', fontName='Helvetica-Bold', fontSize=11, leading=15, textColor=colors.black, alignment=1)
-            th_style = ParagraphStyle('T_H_C', fontName='Helvetica-Bold', fontSize=9, leading=12, textColor=colors.white, alignment=1)
-            td_bold = ParagraphStyle('T_D_B_C', fontName='Helvetica-Bold', fontSize=9, leading=13, textColor=colors.black, alignment=1)
-            td_norm = ParagraphStyle('T_D_N_C', fontName='Helvetica', fontSize=9, leading=13, textColor=colors.black, alignment=1)
-            
-            pdf_story.append(Spacer(1, 15))
+            th_style = ParagraphStyle('T_H_C', fontName='Helvetica-Bold', fontSize=8, leading=11, textColor=colors.white, alignment=1)
+            td_bold = ParagraphStyle('T_D_B_C', fontName='Helvetica-Bold', fontSize=8, leading=11, textColor=colors.black, alignment=1)
+            td_norm = ParagraphStyle('T_D_N_C', fontName='Helvetica', fontSize=8, leading=11, textColor=colors.black, alignment=1)
+
+            pdf_story.append(Spacer(1, 12))
             pdf_story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h_main))
             pdf_story.append(Paragraph(f"<b>MID-DAY MEAL (MDM) COOK-CUM-HELPERS OFFICIAL PASSPORT REGISTER<br/>ACADEMIC SESSION: {current_session}</b>", h_sub))
-            pdf_story.append(Spacer(1, 20))
-            
-            reg_headers = [Paragraph("<b>S.No.</b>", th_style), Paragraph("<b>COOK NAME</b>", th_style), Paragraph("<b>GENDER</b>", th_style), Paragraph("<b>D.O.B.</b>", th_style), Paragraph("<b>ACCOUNT NO</b>", th_style), Paragraph("<b>BANK NAME</b>", th_style), Paragraph("<b>IFSC CODE</b>", th_style), Paragraph("<b>AADHAR NUMBER</b>", th_style), Paragraph("<b>MOBILE NUMBER</b>", th_style), Paragraph("<b>PHOTO</b>", th_style)]
+            pdf_story.append(Spacer(1, 15))
+
+            reg_headers = [
+                Paragraph("<b>S.No.</b>", th_style),
+                Paragraph("<b>COOK NAME</b>", th_style),
+                Paragraph("<b>HUSBAND'S NAME</b>", th_style),
+                Paragraph("<b>GENDER</b>", th_style),
+                Paragraph("<b>D.O.B.</b>", th_style),
+                Paragraph("<b>ACCOUNT NO</b>", th_style),
+                Paragraph("<b>BANK NAME</b>", th_style),
+                Paragraph("<b>IFSC CODE</b>", th_style),
+                Paragraph("<b>AADHAR NO.</b>", th_style),
+                Paragraph("<b>MOBILE NO.</b>", th_style),
+                Paragraph("<b>PHOTO</b>", th_style)
+            ]
             reg_table_rows = [reg_headers]
-            
+
             for idx, r in enumerate(filtered_rows, start=1):
-                raw_mob = str(r.get('Mobile No', '')).strip().split('.')
-                raw_adh = str(r.get('Aadhar No', '')).strip().split('.')
+                raw_mob = str(r.get('Mobile No', '')).strip().split('.')[0].strip()
+                raw_adh = str(r.get('Aadhar No', '')).strip().split('.')[0].strip()
+                raw_acc = str(r.get('Account No', '')).strip().split('.')[0].strip()
 
                 if raw_mob in ['', 'nan', 'None']: raw_mob = '---'
                 if raw_adh in ['', 'nan', 'None']: raw_adh = '---'
-                
+                if raw_acc in ['', 'nan', 'None']: raw_acc = '---'
+
+                husb_nm = str(r.get("Husband's Name", '')).strip().upper()
+                if husb_nm in ['', 'NAN', 'NONE']: husb_nm = '---'
+
                 p_path = str(r.get('Photo Path', '')).strip()
                 if p_path and os.path.exists(p_path):
-                    try: img_widget = Image(p_path, width=32, height=36)
+                    try: img_widget = Image(p_path, width=15*mm, height=20*mm)
                     except Exception: img_widget = Paragraph("<i>No Pic</i>", td_norm)
                 else:
                     img_widget = Paragraph("<i>No Pic</i>", td_norm)
-                
+
                 reg_table_rows.append([
                     Paragraph(str(idx), td_bold),
                     Paragraph(str(r.get('Cook Name', '')).strip().upper(), td_bold),
+                    Paragraph(husb_nm, td_norm),
                     Paragraph(str(r.get('Gender', 'Female')).strip().upper(), td_norm),
                     Paragraph(str(r.get('DOB', '---')).strip(), td_norm),
-                    Paragraph(str(r.get('Account No', '---')).strip().split('.'), td_norm),
+                    Paragraph(raw_acc, td_norm),
                     Paragraph(str(r.get('Bank Name', '---')).strip().upper(), td_norm),
                     Paragraph(str(r.get('IFSC Code', '---')).strip().upper(), td_norm),
                     Paragraph(raw_adh, td_norm),
                     Paragraph(raw_mob, td_norm),
                     img_widget
                 ])
-                
-            t_register = Table(reg_table_rows, colWidths=[30, 110, 60, 65, 100, 95, 75, 110, 105, 60], repeatRows=1)
+
+            t_register = Table(reg_table_rows, colWidths=[28, 95, 95, 50, 58, 92, 85, 68, 92, 82, 65], repeatRows=1)
             t_style_rules = [
-                ('GRID', (0,0), (-1,-1), 1, colors.HexColor("#4A4A4A")), ('BOX', (0,0), (-1,-1), 1.5, BROWN_THEME),
-                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('BACKGROUND', (0,0), (-1,0), BROWN_THEME), ('ALIGN', (0,0), (-1,-1), 'CENTER'),
-                ('TOPPADDING', (0,0), (-1,-1), 6), ('BOTTOMPADDING', (0,0), (-1,-1), 6)
+                ('GRID', (0, 0), (-1, -1), 1, colors.HexColor("#4A4A4A")),
+                ('BOX', (0, 0), (-1, -1), 1.5, BROWN_THEME),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (-1, 0), BROWN_THEME),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('TOPPADDING', (0, 0), (-1, -1), 5),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 5)
             ]
             for i in range(1, len(reg_table_rows)):
                 if i % 2 == 0: t_style_rules.append(('BACKGROUND', (0, i), (-1, i), LIGHT_GOLD))
             t_register.setStyle(TableStyle(t_style_rules))
-            pdf_story.append(t_register); pdf_story.append(Spacer(1, 45))
-            
-            w_sig_panel = 395
+            pdf_story.append(t_register); pdf_story.append(Spacer(1, 35))
+
+            w_sig_panel = 405
             t_sig = Table([[Paragraph("________________________", td_bold), Paragraph("________________________", td_bold)], [Paragraph("MDM IN-CHARGE SIGNATURE", td_bold), Paragraph("HEADMASTER SEAL & SIGNATURE", td_bold)]], colWidths=[w_sig_panel, w_sig_panel])
-            t_sig.setStyle(TableStyle([('GRID', (0,0), (-1,-1), 0, colors.white), ('VALIGN', (0,0), (-1,-1), 'BOTTOM'), ('ALIGN', (0,0), (-1,-1), 'CENTER')]))
+            t_sig.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0, colors.white), ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'), ('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
             pdf_story.append(t_sig)
-            
+
             def draw_cook_decorations(canvas, document):
                 canvas.saveState()
-                if os.path.exists(get_exe_safe_path("basic.png")): canvas.drawImage(get_exe_safe_path("basic.png"), 25, 520, width=54, height=52, mask='auto')
+                if os.path.exists(get_exe_safe_path("basic.png")): canvas.drawImage(get_exe_safe_path("basic.png"), 20, 525, width=50, height=48, mask='auto')
                 logo_p = get_exe_safe_path('logo.png')
                 if os.path.exists(logo_p):
-                    canvas.drawImage(logo_p, 765, 520, width=54, height=52, mask='auto')
+                    canvas.drawImage(logo_p, 770, 525, width=50, height=48, mask='auto')
                     canvas.saveState(); canvas.setFillAlpha(0.04); canvas.drawImage(logo_p, 296, 145, width=250, height=250, mask='auto'); canvas.restoreState()
                 canvas.restoreState()
-                
+
             doc_pdf.build(pdf_story, onFirstPage=draw_cook_decorations)
             self.popup('Report Hub', f"MDM Cook Helpers Report Compiled Successfully!\nSaved: {out_pdf_name}")
             open_file_cross_platform(out_pdf_name)
-        except Exception as ex: self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
+        except Exception as ex:
+            self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
 
+    # =========================================================================
+    # 🎓 MASTER MODULE: TRANSFER CERTIFICATE (T.C.) WITH PHOTO & DUPLICATE ENGINE
+    # =========================================================================
     def load_tc_view(self):
         self.content_area.clear_widgets()
         self.current_view = 'tc_module'
         self.tc_inputs = []
+        self.tc_photo_path_str = ""
         is_mob = (kivy_platform != 'win')
-        
+
         with self.content_area.canvas.before:
             Color(0.78, 0.78, 0.78, 1)
             self.tc_bg = Rectangle(size=self.content_area.size, pos=self.content_area.pos)
         self.content_area.bind(size=lambda ins, val: setattr(self.tc_bg, 'size', ins.size), pos=lambda ins, val: setattr(self.tc_bg, 'pos', ins.pos))
-        
-        lbl_tc = Label(text='TRANSFER CERTIFICATE (T.C.)', font_size=sp(18) if is_mob else 24, bold=True, color=(0,0,0,1), size_hint_y=None, height=dp(36) if is_mob else 45, halign='center', valign='middle')
+
+        lbl_tc = Label(text='TRANSFER CERTIFICATE (T.C.)', font_size=sp(18) if is_mob else 24, bold=True, color=(0, 0, 0, 1), size_hint_y=None, height=dp(36) if is_mob else 45, halign='center', valign='middle')
         lbl_tc.bind(size=lbl_tc.setter('text_size'))
         self.content_area.add_widget(lbl_tc)
-        
-        scroll = ScrollView(do_scroll_x=False, do_scroll_y=True)
+
+        form_body = BoxLayout(orientation='vertical' if is_mob else 'horizontal', spacing=dp(8) if is_mob else 12, padding=(5, 5, 5, 5))
+
+        # 📸 छात्र फोटो पैनल (मोबाइल पर ऊपर, कंप्यूटर पर दाईं तरफ)
+        if is_mob:
+            photo_panel = BoxLayout(orientation='horizontal', size_hint=(1, None), height=dp(135), padding=(dp(8), dp(4)), spacing=dp(12))
+            self.tc_photo_widget = Image(source=get_exe_safe_path("logo.png") if os.path.exists(get_exe_safe_path("logo.png")) else '', size_hint=(None, None), size=(dp(100), dp(122)), allow_stretch=True, keep_ratio=False)
+            photo_panel.add_widget(self.tc_photo_widget)
+
+            cam_col = BoxLayout(orientation='vertical', spacing=dp(8), padding=(0, dp(8)))
+            cam_col.add_widget(Label(text='STUDENT PHOTO (AUTO / UPLOAD)', font_size=sp(12), bold=True, color=(0, 0, 0, 1), size_hint_y=None, height=dp(22), halign='left'))
+            b_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(38), spacing=dp(8))
+            btn_tc_gal = CustomButton(text='GALLERY', size_hint_x=None, width=dp(95), background_color=(0.2, 0.2, 0.2, 1), bold=True)
+            btn_tc_cam = CustomButton(text='CAMERA', size_hint_x=None, width=dp(95), background_color=(0, 0.4, 0.6, 1), bold=True)
+            b_row.add_widget(btn_tc_gal); b_row.add_widget(btn_tc_cam)
+            cam_col.add_widget(b_row)
+            cam_col.add_widget(BoxLayout())
+            photo_panel.add_widget(cam_col)
+        else:
+            photo_panel = BoxLayout(orientation='vertical', size_hint_x=0.24, padding=(8, 15, 8, 10), spacing=8)
+            photo_panel.add_widget(Label(text='STUDENT T.C. PHOTO', font_size=13, bold=True, color=(0, 0, 0, 1), size_hint_y=None, height=22))
+            self.tc_photo_widget = Image(source=get_exe_safe_path("logo.png") if os.path.exists(get_exe_safe_path("logo.png")) else '', size_hint=(None, None), size=(150, 175), pos_hint={'center_x': 0.5}, allow_stretch=True, keep_ratio=False)
+            photo_panel.add_widget(self.tc_photo_widget)
+            b_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=38, spacing=5)
+            btn_tc_gal = CustomButton(text='BROWSE', font_size=10, background_color=(0.2, 0.2, 0.2, 1), bold=True)
+            btn_tc_cam = CustomButton(text='CAMERA', font_size=10, background_color=(0, 0.4, 0.6, 1), bold=True)
+            b_row.add_widget(btn_tc_gal); b_row.add_widget(btn_tc_cam)
+            photo_panel.add_widget(b_row)
+            photo_panel.add_widget(BoxLayout())
+
+        def _get_tc_photo_dest():
+            os.makedirs(PHOTO_DIR, exist_ok=True)
+            sr_v = self.tc_fields['ADMISSION NUMBER (SR NO)'].text.strip().replace('.0', '') if 'ADMISSION NUMBER (SR NO)' in self.tc_fields else ''
+            nm_v = self.tc_fields["STUDENT'S NAME"].text.strip().replace(' ', '_') if "STUDENT'S NAME" in self.tc_fields else ''
+            clean_n = ''.join(c for c in nm_v if c.isalnum() or c == '_')
+            fname = f"{sr_v}.jpg" if sr_v else (f"TC_{clean_n}.jpg" if clean_n else "tc_temp.jpg")
+            return os.path.abspath(os.path.join(PHOTO_DIR, fname))
+
+        def _apply_tc_photo(fp):
+            if fp and os.path.exists(fp):
+                self.tc_photo_path_str = fp
+                self.tc_photo_widget.source = fp
+                self.tc_photo_widget.reload()
+
+        def on_tc_gallery_click(ins):
+            def _picked(fp):
+                if fp and os.path.exists(fp):
+                    dest_p = _get_tc_photo_dest()
+                    comp_p = compress_image_under_30kb(fp, dest_p, max_kb=28)
+                    _apply_tc_photo(comp_p)
+            select_file_cross_platform("Select Student Photo for T.C.", [("Image Files", "*.png *.jpg *.jpeg *.bmp")], _picked)
+
+        def on_tc_camera_click(ins):
+            dest_p = _get_tc_photo_dest()
+            if kivy_platform == 'win':
+                try:
+                    import cv2
+                    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+                    ret, frame = cap.read()
+                    if ret:
+                        cv2.imwrite(dest_p, frame)
+                        comp_p = compress_image_under_30kb(dest_p, dest_p, max_kb=28)
+                        _apply_tc_photo(comp_p)
+                    cap.release()
+                except Exception as e:
+                    self.popup('Camera Error', str(e))
+            else:
+                capture_mobile_camera_safe(dest_p, _apply_tc_photo, self.popup)
+
+        btn_tc_gal.bind(on_press=on_tc_gallery_click)
+        btn_tc_cam.bind(on_press=on_tc_camera_click)
+        scroll = ScrollView(do_scroll_x=False, do_scroll_y=True, size_hint=(1, 1) if is_mob else (0.76, 1))
         grid = GridLayout(cols=1 if is_mob else 2, spacing=(dp(10), dp(10)) if is_mob else (20, 10), size_hint_y=None, padding=dp(6) if is_mob else 10)
         grid.bind(minimum_height=grid.setter('height'))
-        
+
         self.tc_fields_list = [
             'TRANSFER CERTIFICATE NUMBER', 'CASTE',
             'ADMISSION NUMBER (SR NO)', 'RELION',
@@ -7499,23 +8028,23 @@ class DashboardScreen(Screen):
             'DISTRICT', 'TEHSIL',
             'ADMISSION DATE', 'LAST DATE OF SCHOOL',
             'SCHOOL LEAVING DATE', 'SCHOOL LEAVING REASON',
-            'STUDENT\'S NAME', 'CHARACTER STATUS',
+            "STUDENT'S NAME", 'CHARACTER STATUS',
             'AADHAR NUMBER', 'HIGHEST EXAM PASSED',
             'DATE OF BIRTH (IN NUMBERS)', 'EXAM PASSED DATE',
             'DATE OF BIRTH (IN WORDS)', 'LANGUAGE',
-            'FATHER\'S NAME', 'OCCUPATION',
-            'MOTHER\'S NAME'
+            "FATHER'S NAME", 'OCCUPATION',
+            "MOTHER'S NAME"
         ]
         self.tc_fields = {}
-        
+
         for f in self.tc_fields_list:
             box = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(44) if is_mob else 36, spacing=5)
             lbl = Label(text=f, size_hint_x=0.44 if is_mob else 0.42, color=(0.12, 0.12, 0.12, 1), font_size=sp(12) if is_mob else 11, bold=True, halign='left', valign='middle')
             lbl.bind(size=lbl.setter('text_size'))
             box.add_widget(lbl)
-            
+
             if f in ['CASTE', 'RELION', 'DURATION OF RESIDENCE IN UP', 'DISTRICT', 'TEHSIL', 'SCHOOL LEAVING REASON', 'CHARACTER STATUS', 'HIGHEST EXAM PASSED', 'LANGUAGE', 'OCCUPATION']:
-                vals = ['General', 'OBC', 'SC', 'ST'] if f=='CASTE' else ['Hindu', 'Muslim', 'Sikh', 'Christian']
+                vals = ['General', 'OBC', 'SC', 'ST'] if f == 'CASTE' else ['Hindu', 'Muslim', 'Sikh', 'Christian']
                 if f == 'DURATION OF RESIDENCE IN UP': vals = ['By Birth', '1 Year', '2 Years', '5 Years', '10 Years']
                 if f == 'CHARACTER STATUS': vals = ['Good', 'Excellent', 'Satisfactory']
                 if f == 'LANGUAGE': vals = ['Hindi', 'English']
@@ -7523,34 +8052,31 @@ class DashboardScreen(Screen):
                 if f == 'HIGHEST EXAM PASSED': vals = ['Class 1st Passed', 'Class 2nd Passed', 'Class 3rd Passed', 'Class 4th Passed', 'Class 5th Passed']
                 if f == 'OCCUPATION': vals = ['Agriculture', 'Labourer Work', 'Govt. Job', 'Private Job']
                 if f == 'DISTRICT': vals = ['Budaun', 'Bareilly', 'Moradabad', 'Aligarh', 'Lucknow', 'Kanpur']
-                if f == 'TEHSIL': vals = ['Select District First']
-                
-                spin = CustomSpinner(text=vals[0] if isinstance(vals, list) else str(vals), values=vals if isinstance(vals, list) else [str(vals)], size_hint_x=0.56 if is_mob else 0.58)
+                if f == 'TEHSIL': vals = ['Budaun', 'Bisauli', 'Dataganj', 'Bilsi', 'Sahaswan']
 
+                spin = CustomSpinner(text=vals[0], values=vals, size_hint_x=0.56 if is_mob else 0.58)
                 if f == 'DISTRICT':
                     def sync_tehsils(instance, text):
                         if text == 'Budaun': self.tc_fields['TEHSIL'].values = ['Bisauli', 'Budaun', 'Dataganj', 'Bilsi', 'Sahaswan']; self.tc_fields['TEHSIL'].text = 'Budaun'
                         elif text == 'Bareilly': self.tc_fields['TEHSIL'].values = ['Aonla', 'Bareilly', 'Baheri', 'Faridpur']; self.tc_fields['TEHSIL'].text = 'Bareilly'
                         else: self.tc_fields['TEHSIL'].values = ['Sadar']; self.tc_fields['TEHSIL'].text = 'Sadar'
                     spin.bind(text=sync_tehsils)
-                    
+
                 self.tc_fields[f] = spin; box.add_widget(spin); self.tc_inputs.append(spin)
             else:
                 limit, only_dig = None, False
-                if f in ['TRANSFER CERTIFICATE NUMBER', 'ADMISSION NUMBER (SR NO)', 'PEN NO', 'APAAR ID']: only_dig = True
+                if f in ['ADMISSION NUMBER (SR NO)', 'PEN NO', 'APAAR ID']: only_dig = True
                 if f == 'AADHAR NUMBER': limit = 12; only_dig = True
-                
+
                 if f in ['DATE OF BIRTH (IN NUMBERS)', 'ADMISSION DATE', 'LAST DATE OF SCHOOL', 'SCHOOL LEAVING DATE', 'EXAM PASSED DATE']:
                     db_box = BoxLayout(orientation='horizontal', size_hint_x=0.56 if is_mob else 0.58, spacing=3)
                     txt = CustomText(max_chars=10, hint_text='DD-MM-YYYY', multiline=False, size_hint_x=0.78 if is_mob else 0.80)
-                    
                     if f == 'DATE OF BIRTH (IN NUMBERS)':
                         def auto_tc_words_converter(instance, value):
-                            clean = value.replace('-','').replace('/','').replace('.','').strip()
+                            clean = value.replace('-', '').replace('/', '').replace('.', '').strip()
                             if len(clean) == 8:
                                 self.tc_fields['DATE OF BIRTH (IN WORDS)'].text = date_to_words_eng(clean)
                         txt.bind(text=auto_tc_words_converter)
-                        
                     btn_cal = Button(text='📅', size_hint_x=0.22 if is_mob else 0.20, background_color=(0.02, 0.45, 0.2, 1))
                     btn_cal.bind(on_press=lambda instance, target=txt: self.open_staff_calendar_popup(target))
                     db_box.add_widget(txt); db_box.add_widget(btn_cal)
@@ -7558,114 +8084,85 @@ class DashboardScreen(Screen):
                 else:
                     read_only_flag = True if 'WORDS' in f else False
                     txt = CustomText(max_chars=limit, only_digits=only_dig, multiline=False, size_hint_x=0.56 if is_mob else 0.58, readonly=read_only_flag)
-                    
+                    if f == 'SCHOOL NAME': txt.text = 'PRIMARY SCHOOL PANAUTA'
+                    elif f == 'PLACE': txt.text = 'PANAUTA'
                     if f == 'ADMISSION NUMBER (SR NO)':
                         def trigger_student_lookup(instance, value):
                             s_id = value.strip()
                             if s_id and os.path.exists(EXCEL_FILE):
                                 try:
-                                    df = pd.read_excel(EXCEL_FILE, dtype=str)
-                                    if 'SR NO' in df.columns:
-                                        matched_row = None
-                                        for _, r_st in df.iterrows():
-                                            if str(r_st.get('SR NO', '')).strip().replace('.0', '') == str(s_id):
-                                                matched_row = r_st
-                                                break
-                                        if matched_row is not None:
-                                            row = matched_row
-                                            mappings = {
-                                                "STUDENT'S NAME": "NAME", "FATHER'S NAME": "FATHER'S NAME",
-                                                "MOTHER'S NAME": "MOTHER'S NAME", "AADHAR NUMBER": "ST Aadhaar NO",
-                                                "ADDRESS": "ADDRESS", "CASTE": "CATEGORY", "PEN NO": "PEN NO",
-                                                "APAAR ID": "APAAR ID", "DATE OF BIRTH (IN NUMBERS)": "DATE OF BIRTH (DDMMYYYY)",
-                                                "ADMISSION DATE": "ADMISSION DATE (DDMMYYYY)"                                           
-                                            }
-                                            
-                                            for tc_f, excel_f in mappings.items():
-                                                actual_excel_col = excel_f
-                                                if "ADMISSION DATE" in excel_f:
-                                                    if "ADMISSION DATE" in df.columns: actual_excel_col = "ADMISSION DATE"
-                                                    elif "DATE OF ADMISSION" in df.columns: actual_excel_col = "DATE OF ADMISSION"
-                                                    elif "ADMISSION DATE (DDMMYYYY)" in df.columns: actual_excel_col = "ADMISSION DATE (DDMMYYYY)"
-                                                    elif "DOA" in df.columns: actual_excel_col = "DOA"
-                                                
-                                                if actual_excel_col in df.columns and tc_f in self.tc_fields:
-                                                    local_val = str(row[actual_excel_col]).strip()
-                                                    if local_val.endswith('.0'): local_val = local_val[:-2]
-                                                    if local_val.lower() == 'nan': local_val = ""
-                                                                                                        # Master Smart Date Formatter (Intelligent 7 & 8 Digit String Splitter Engine)
-                                                    if tc_f in ["DATE OF BIRTH (IN NUMBERS)", "ADMISSION DATE"]:
-                                                        clean_date_str = local_val.replace("-","").replace("/","").strip()
-                                                        
-                                                        # Case 1: If it's a standard 8-digit format (e.g., 25012018)
-                                                        if len(clean_date_str) == 8:
-                                                            val = f"{clean_date_str[0:2]}-{clean_date_str[2:4]}-{clean_date_str[4:8]}"
-                                                            
-                                                        # Case 2: If it's a 7-digit format missing a leading zero (e.g., 1042026 -> 01-04-2026)
-                                                        elif len(clean_date_str) == 7:
-                                                            d_year = clean_date_str[-4:]
-                                                            d_month = clean_date_str[-6:-4]
-                                                            d_day = "0" + clean_date_str[0]
-                                                            val = f"{d_day}-{d_month}-{d_year}"
-                                                            
-                                                        # Case 3: If it's a 7-digit format with a double-digit day (e.g., 1042026 -> 10-04-2026)
-                                                        elif len(clean_date_str) == 7 and clean_date_str[0:2] == "10":
-                                                            val = f"10-{clean_date_str[2:4]}-{clean_date_str[3:]}"
-                                                        
-                                                        # Case 4: Smart positional slicer from end to fix any dynamic length leaks
-                                                        else:
-                                                            if len(clean_date_str) >= 6:
-                                                                val = f"{clean_date_str[:-6].zfill(2)}-{clean_date_str[-6:-4]}-{clean_date_str[-4:]}"
-                                                            else:
-                                                                val = local_val
-                                                    else:
-                                                        val = local_val
-                                                    
-                                                    # 🟢 [सटीक संरेखण]: टेक्स्ट फ़ील्ड में मान असाइन करना (कड़ाई से 52-स्पेस गैप पर लॉक)
-                                                    self.tc_fields[tc_f].text = val
-                                                                                                        
-                                                    # Dynamic Words Converter runs strictly on DOB field only
-                                                    if tc_f == "DATE OF BIRTH (IN NUMBERS)":
-                                                        clean_dob = val.replace("-","").strip()
-                                                        if len(clean_dob) == 8 and "DATE OF BIRTH (IN WORDS)" in self.tc_fields:
-                                                            self.tc_fields["DATE OF BIRTH (IN WORDS)"].text = date_to_words_eng(clean_dob)
-                                                                                                                    
+                                    students_list = self._get_fast_excel_records(EXCEL_FILE) if hasattr(self, '_get_fast_excel_records') else []
+                                    if not students_list:
+                                        df = pd.read_excel(EXCEL_FILE, dtype=str)
+                                        students_list = [dict(r) for _, r in df.iterrows()]
+                                    matched_row = next((r for r in students_list if str(r.get('SR NO', '')).strip().replace('.0', '') == str(s_id)), None)
+                                    if matched_row:
+                                        mappings = {
+                                            "STUDENT'S NAME": "NAME", "FATHER'S NAME": "FATHER'S NAME",
+                                            "MOTHER'S NAME": "MOTHER'S NAME", "AADHAR NUMBER": "ST Aadhaar NO",
+                                            "ADDRESS": "ADDRESS", "CASTE": "CATEGORY", "PEN NO": "PEN NO",
+                                            "APAAR ID": "APAAR ID", "DATE OF BIRTH (IN NUMBERS)": "DATE OF BIRTH (DDMMYYYY)",
+                                            "ADMISSION DATE": "ADMISSION DATE"
+                                        }
+                                        for tc_f, excel_f in mappings.items():
+                                            val = str(matched_row.get(excel_f, '')).strip()
+                                            if val.endswith('.0'): val = val[:-2]
+                                            if val.lower() in ['nan', 'none']: val = ""
+                                            if tc_f in ["DATE OF BIRTH (IN NUMBERS)", "ADMISSION DATE"] and val:
+                                                val = format_date_dd_mm_yyyy(val)
+                                            if tc_f in self.tc_fields:
+                                                self.tc_fields[tc_f].text = val
+                                            if tc_f == "DATE OF BIRTH (IN NUMBERS)" and val:
+                                                clean_d = val.replace('-', '').strip()
+                                                if len(clean_d) == 8:
+                                                    self.tc_fields["DATE OF BIRTH (IN WORDS)"].text = date_to_words_eng(clean_d)
+                                        # छात्र की सेव की हुई फ़ोटो भी ऑटो-लोड करें
+                                        self._load_tc_student_photo(s_id)
                                 except Exception as e:
-                                    print("Lookup Engine Error:", str(e))
+                                    print("TC Lookup Log:", str(e))
                         txt.bind(text=trigger_student_lookup)
                     self.tc_fields[f] = txt; box.add_widget(txt); self.tc_inputs.append(txt)
             grid.add_widget(box)
-            
-        scroll.add_widget(grid); self.content_area.add_widget(scroll)
-        
-        # --- 🎛️ निचला बटन पैनल (मोबाइल पर स्क्रॉल करने योग्य पट्टी ताकि कोई भी बटन न कटे) ---
+
+        scroll.add_widget(grid)
+        if is_mob:
+            form_body.add_widget(photo_panel)
+            form_body.add_widget(scroll)
+        else:
+            form_body.add_widget(scroll)
+            form_body.add_widget(photo_panel)
+        self.content_area.add_widget(form_body)
+        # --- 🎛️ निचला बटन पैनल (T.C. ISSUED बटन सहित) ---
         al = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 48, spacing=8, padding=(0, 5, 0, 0))
         if is_mob:
             al.size_hint_x = None
             al.bind(minimum_width=al.setter('width'))
-        
+
+        self.btn_issue_tc = CustomButton(text='✅ T.C. ISSUED', background_color=(0.02, 0.55, 0.15, 1), bold=True, font_size=11, size_hint_x=None if is_mob else 1, width=dp(125))
+        self.btn_issue_tc.bind(on_press=self.issue_tc_master_action)
+
         self.btn_save_tc = CustomButton(text='ADD/SAVE', background_color=(1, 0, 0, 1), bold=True, font_size=11, size_hint_x=None if is_mob else 1, width=dp(115))
         self.btn_save_tc.bind(on_press=self.save_tc_data_action)
-        
+
         self.btn_search_tc = CustomButton(text='SEARCH', background_color=(1, 0, 1, 1), bold=True, font_size=11, size_hint_x=None if is_mob else 1, width=dp(110))
         self.btn_search_tc.bind(on_press=self.search_tc_data_action)
-        
-        self.btn_update_tc = CustomButton(text='UPDATE', background_color=(1, 1, 0, 1), bold=True, color=(0,0,0,1), font_size=11, size_hint_x=None if is_mob else 1, width=dp(110))
+
+        self.btn_update_tc = CustomButton(text='UPDATE', background_color=(1, 1, 0, 1), bold=True, color=(0, 0, 0, 1), font_size=11, size_hint_x=None if is_mob else 1, width=dp(110))
         self.btn_update_tc.bind(on_press=self.update_tc_data_action)
-        
-        self.btn_delete_tc = CustomButton(text='DELETE', background_color=(0, 0.8, 0.8, 1), bold=True, color=(0,0,0,1), font_size=11, size_hint_x=None if is_mob else 1, width=dp(105))
+
+        self.btn_delete_tc = CustomButton(text='DELETE', background_color=(0, 0.8, 0.8, 1), bold=True, color=(0, 0, 0, 1), font_size=11, size_hint_x=None if is_mob else 1, width=dp(105))
         self.btn_delete_tc.bind(on_press=self.delete_tc_data_action)
-        
+
         self.btn_print_tc = CustomButton(text='PRINT', background_color=(0.1, 0.3, 0.1, 1), bold=True, font_size=11, size_hint_x=None if is_mob else 1, width=dp(100))
-        self.btn_print_tc.bind(on_press=self.generate_tc_pdf_report)
+        self.btn_print_tc.bind(on_press=lambda x: self.generate_tc_pdf_report(x, is_duplicate=False))
 
         self.btn_download_tc_fmt = CustomButton(text='📥 DOWNLOAD FORMAT', background_color=(0.45, 0.45, 0.45, 1), bold=True, font_size=10.5, size_hint_x=None if is_mob else 1, width=dp(145))
         self.btn_download_tc_fmt.bind(on_press=self.action_download_tc_excel_format if hasattr(self, 'action_download_tc_excel_format') else self.action_download_tc_format)
-        
+
         self.btn_upload_tc_excel = CustomButton(text='📤 UPLOAD FROM EXCEL', background_color=(0.35, 0.05, 0.55, 1), bold=True, font_size=10.5, size_hint_x=None if is_mob else 1, width=dp(155))
         self.btn_upload_tc_excel.bind(on_press=self.action_upload_tc_excel_database)
 
-        for b_tc in [self.btn_save_tc, self.btn_search_tc, self.btn_update_tc, self.btn_delete_tc, self.btn_print_tc, self.btn_download_tc_fmt, self.btn_upload_tc_excel]:
+        for b_tc in [self.btn_issue_tc, self.btn_save_tc, self.btn_search_tc, self.btn_update_tc, self.btn_delete_tc, self.btn_print_tc, self.btn_download_tc_fmt, self.btn_upload_tc_excel]:
             al.add_widget(b_tc)
 
         if is_mob:
@@ -7674,211 +8171,282 @@ class DashboardScreen(Screen):
             self.content_area.add_widget(tc_btn_scroll)
         else:
             self.content_area.add_widget(al)
-        
-        self.tc_master_tabs = self.tc_inputs + [self.btn_save_tc, self.btn_search_tc, self.btn_update_tc, self.btn_delete_tc, self.btn_print_tc, self.btn_download_tc_fmt, self.btn_upload_tc_excel]
+
+        self.tc_master_tabs = self.tc_inputs + [self.btn_issue_tc, self.btn_save_tc, self.btn_search_tc, self.btn_update_tc, self.btn_delete_tc, self.btn_print_tc, self.btn_download_tc_fmt, self.btn_upload_tc_excel]
         self.tc_tab_index = 0
+        self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text = self._get_next_auto_tc_number()
 
-    def action_download_tc_excel_format(self, instance):
-        import os, openpyxl
-        TEMPLATE_FILE = 'TC_Upload_Template.xlsx'
-        try:
-            cols_tc = [
-                'TRANSFER CERTIFICATE NUMBER', 'CASTE', 'ADMISSION NUMBER (SR NO)', 'RELION',
-                'PEN NO', 'APAAR ID', 'SCHOOL NAME', 'DURATION OF RESIDENCE IN UP',
-                'PLACE', 'ADDRESS', 'DISTRICT', 'TEHSIL', 'ADMISSION DATE', 'LAST DATE OF SCHOOL',
-                'SCHOOL LEAVING DATE', 'SCHOOL LEAVING REASON', "STUDENT'S NAME", 'CHARACTER STATUS',
-                'AADHAR NUMBER', 'HIGHEST EXAM PASSED', 'DATE OF BIRTH (IN NUMBERS)', 'EXAM PASSED DATE',
-                'DATE OF BIRTH (IN WORDS)', 'LANGUAGE', "FATHER'S NAME", 'OCCUPATION', "MOTHER'S NAME"
-            ]
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.append(cols_tc)
-            wb.save(TEMPLATE_FILE)
-            self.popup('Template Downloaded', f"✅ TC Upload Template Generated!\nFile: {TEMPLATE_FILE}")
-            open_file_cross_platform(TEMPLATE_FILE)
-        except Exception as e:
-            self.popup('Export Failed', str(e))
-
-    # 📥 [बैकएंड हेल्पर हुक]: फॉलबैक हुक ताकि वैकल्पिक नामकरण विरोधाभास भी हमेशा के लिए समाप्त हो जाए
-    def action_download_tc_format(self, instance):
-        self.action_download_tc_excel_format(instance)
-
-       # 📤 [टीसी बैकएंड इंजन 2]: बल्क टीसी एक्सेल डेटा को १ सेकंड में डेटाबेस में मर्ज करने का मास्टर इंजन
-    def action_upload_tc_excel_database(self, instance):
+    # 📸 छात्र की सेव की हुई फ़ोटो को SR No. से ऑटो-लोड करना
+    def _load_tc_student_photo(self, sr_no_str, saved_path=""):
         import os
-
-        def process_tc_excel_file(file_path):
-            if not file_path:
-                return
-            try:
-                df_up = pd.read_csv(file_path, dtype=str) if file_path.lower().endswith('.csv') else pd.read_excel(file_path, dtype=str)
-                df_up.columns = [str(c).strip().upper() for c in df_up.columns]
-
-                # पहली 5 पंक्तियों में असली हेडर पंक्ति खोजें
-                for skip_r in range(1, 5):
-                    if any(k in c for c in df_up.columns for k in ['TRANSFER CERTIFICATE', 'ADMISSION NUMBER', 'SR NO', "STUDENT'S NAME", 'NAME']):
+        clean_sr = str(sr_no_str).strip().replace('.0', '')
+        found_p = ""
+        if saved_path and os.path.exists(saved_path):
+            found_p = saved_path
+        elif clean_sr:
+            for folder in [PHOTO_DIR, os.getcwd()]:
+                for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                    p_try = os.path.join(folder, f"{clean_sr}{ext}")
+                    if os.path.exists(p_try):
+                        found_p = p_try
                         break
-                    df_up = pd.read_csv(file_path, dtype=str, skiprows=skip_r) if file_path.lower().endswith('.csv') else pd.read_excel(file_path, dtype=str, skiprows=skip_r)
-                    df_up.columns = [str(c).strip().upper() for c in df_up.columns]
+                if found_p:
+                    break
 
-                has_valid_col = any(k in c for c in df_up.columns for k in ['TRANSFER CERTIFICATE', 'ADMISSION NUMBER', 'SR NO'])
-                if not has_valid_col:
-                    self.popup('Validation Error', "Invalid Template Format!\n\nExcel must contain 'TRANSFER CERTIFICATE NUMBER' or 'ADMISSION NUMBER (SR NO)' or 'SR NO' columns.")
-                    return
+        if found_p:
+            self.tc_photo_path_str = found_p
+            if hasattr(self, 'tc_photo_widget'):
+                self.tc_photo_widget.source = found_p
+                self.tc_photo_widget.reload()
+        else:
+            self.tc_photo_path_str = ""
+            if hasattr(self, 'tc_photo_widget'):
+                logo_p = get_exe_safe_path("logo.png")
+                self.tc_photo_widget.source = logo_p if os.path.exists(logo_p) else ''
+                self.tc_photo_widget.reload()
 
-                tc_file = 'TC_Database.xlsx'
-                cols_tc = [
-                    'TRANSFER CERTIFICATE NUMBER', 'CASTE', 'ADMISSION NUMBER (SR NO)', 'RELION',
-                    'PEN NO', 'APAAR ID', 'SCHOOL NAME', 'DURATION OF RESIDENCE IN UP',
-                    'PLACE', 'ADDRESS', 'DISTRICT', 'TEHSIL', 'ADMISSION DATE', 'LAST DATE OF SCHOOL',
-                    'SCHOOL LEAVING DATE', 'SCHOOL LEAVING REASON', "STUDENT'S NAME", 'CHARACTER STATUS',
-                    'AADHAR NUMBER', 'HIGHEST EXAM PASSED', 'DATE OF BIRTH (IN NUMBERS)', 'EXAM PASSED DATE',
-                    'DATE OF BIRTH (IN WORDS)', 'LANGUAGE', "FATHER'S NAME", 'OCCUPATION', "MOTHER'S NAME"
-                ]
+    # 🔢 वर्तमान सत्र के लिए 01/2026-27 से अगला T.C. नंबर निकालना
+    def _get_next_auto_tc_number(self):
+        import os, re
+        from datetime import datetime
+        now = datetime.today()
+        start_yr = now.year if now.month >= 4 else (now.year - 1)
+        curr_sess_tag = f"{start_yr}-{str(start_yr + 1)[-2:]}"
 
-                def _clean_v(val):
-                    s = str(val).strip()
-                    if s.lower() in ['nan', 'none', 'nat']:
-                        return ""
-                    if s.endswith('.0'):
-                        s = s[:-2]
-                    return s
+        max_seq = 0
+        tc_file = 'TC_Database.xlsx'
+        if os.path.exists(tc_file):
+            try:
+                df_tc = pd.read_excel(tc_file, dtype=str)
+                for _, r_t in df_tc.iterrows():
+                    for col_n in ['TRANSFER CERTIFICATE NUMBER', 'DUPLICATE TC NUMBER']:
+                        val_str = str(r_t.get(col_n, '')).strip()
+                        if curr_sess_tag in val_str:
+                            m = re.match(r'^(\d+)\s*/', val_str)
+                            if m:
+                                num_v = int(m.group(1))
+                                if num_v > max_seq:
+                                    max_seq = num_v
+            except Exception:
+                pass
+        return f"{max_seq + 1:02d}/{curr_sess_tag}"
 
-                new_clean_rows = []
-                new_tc_nos = set()
-                new_sr_nos = set()
-
-                for _, r_raw in df_up.iterrows():
-                    r_map = {str(k).strip().upper(): _clean_v(v) for k, v in dict(r_raw).items()}
-                    row_out = {col: "" for col in cols_tc}
-
-                    for col in cols_tc:
-                        if col in r_map and r_map[col]:
-                            row_out[col] = r_map[col]
-
-                    # यदि Student_Database.xlsx अपलोड की गई हो तो उसके कॉलम भी मैप करें
-                    if not row_out['ADMISSION NUMBER (SR NO)'] and r_map.get('SR NO'):
-                        row_out['ADMISSION NUMBER (SR NO)'] = r_map['SR NO']
-                    if not row_out["STUDENT'S NAME"] and r_map.get('NAME'):
-                        row_out["STUDENT'S NAME"] = r_map['NAME']
-                    if not row_out['DATE OF BIRTH (IN NUMBERS)'] and r_map.get('DOB'):
-                        row_out['DATE OF BIRTH (IN NUMBERS)'] = r_map['DOB']
-                    if not row_out['AADHAR NUMBER'] and r_map.get('AADHAR'):
-                        row_out['AADHAR NUMBER'] = r_map['AADHAR']
-                    if not row_out['PEN NO'] and r_map.get('PEN'):
-                        row_out['PEN NO'] = r_map['PEN']
-                    if not row_out['APAAR ID'] and r_map.get('APAAR'):
-                        row_out['APAAR ID'] = r_map['APAAR']
-                    if not row_out['RELION'] and r_map.get('RELIGION'):
-                        row_out['RELION'] = r_map['RELIGION']
-                    if not row_out['SCHOOL NAME']:
-                        row_out['SCHOOL NAME'] = 'PRIMARY SCHOOL PANAUTA'
-
-                    if not row_out['TRANSFER CERTIFICATE NUMBER'] and not row_out['ADMISSION NUMBER (SR NO)']:
-                        continue
-
-                    if row_out['TRANSFER CERTIFICATE NUMBER']:
-                        new_tc_nos.add(row_out['TRANSFER CERTIFICATE NUMBER'])
-                    if row_out['ADMISSION NUMBER (SR NO)']:
-                        new_sr_nos.add(row_out['ADMISSION NUMBER (SR NO)'])
-                    new_clean_rows.append(row_out)
-
-                if not new_clean_rows:
-                    self.popup('Alert', 'Excel file me koi valid TC ya SR NO record nahi mila!')
-                    return
-
-                kept_old_rows = []
-                if os.path.exists(tc_file):
-                    df_old = pd.read_excel(tc_file, dtype=str)
-                    for _, r_old in df_old.iterrows():
-                        old_map = {str(k).strip().upper(): _clean_v(v) for k, v in dict(r_old).items()}
-                        old_tc = old_map.get('TRANSFER CERTIFICATE NUMBER', '')
-                        old_sr = old_map.get('ADMISSION NUMBER (SR NO)', '')
-                        if old_tc and old_tc in new_tc_nos:
-                            continue
-                        if not old_tc and old_sr and old_sr in new_sr_nos:
-                            continue
-                        row_kept = {col: old_map.get(col, '') for col in cols_tc}
-                        kept_old_rows.append(row_kept)
-
-                final_all_rows = kept_old_rows + new_clean_rows
-                pd.DataFrame(final_all_rows, columns=cols_tc).to_excel(tc_file, index=False)
-
-                self.popup('Success', f"BULK TC DATA LOADED SUCCESSFULLY!\n\nTotal {len(new_clean_rows)} Transfer Certificate records merged into 'TC_Database.xlsx'.")
-                if hasattr(self, 'reset_tc_fields_action'):
-                    self.reset_tc_fields_action(None)
-            except Exception as ex:
-                self.popup('Upload Interrupted', f"TC Excel import crashed: {str(ex)}")
-
-        select_file_cross_platform(
-            "Select TC Excel File",
-            [("Excel & CSV Files", "*.xlsx *.xls *.csv")],
-            process_tc_excel_file
-        )
     def reset_tc_fields_action(self, instance):
         for k, v in self.tc_fields.items():
-            if not isinstance(v, Spinner): v.text = ''
+            if not isinstance(v, Spinner):
+                v.text = ''
+        if 'SCHOOL NAME' in self.tc_fields: self.tc_fields['SCHOOL NAME'].text = 'PRIMARY SCHOOL PANAUTA'
+        if 'PLACE' in self.tc_fields: self.tc_fields['PLACE'].text = 'PANAUTA'
+        if 'TRANSFER CERTIFICATE NUMBER' in self.tc_fields:
+            self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text = self._get_next_auto_tc_number()
+        self._load_tc_student_photo("")
+    
+    # 🎓 [T.C. ISSUE + DUPLICATE T.C. MASTER ENGINE]
+    def issue_tc_master_action(self, instance):
+        from datetime import datetime
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.textinput import TextInput
+        from kivy.uix.button import Button
+        from kivy.uix.label import Label
+        from kivy.uix.popup import Popup
 
-    def save_tc_data_action(self, instance):
+        is_mob = (kivy_platform != 'win')
         st_name = self.tc_fields["STUDENT'S NAME"].text.strip()
-        if not st_name:
-            self.popup('System Alert', "Student's Name cannot be blank!"); return
-            
         sr_no_tc = self.tc_fields['ADMISSION NUMBER (SR NO)'].text.strip().replace('.0', '')
         tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip()
-        leaving_date = self.tc_fields['SCHOOL LEAVING DATE'].text.strip()
-        leaving_reason = self.tc_fields['SCHOOL LEAVING REASON'].text.strip()
-        
+
+        if not st_name or not sr_no_tc:
+            self.popup('System Alert', "Please enter or search Student SR No. and Name first!")
+            return
+
         tc_file = 'TC_Database.xlsx'
-        data_dict = {k: [v.text.strip()] for k, v in self.tc_fields.items()}
-        
-        try:
-            # 1. TC_Database.xlsx में रिकॉर्ड सेव करना
-            new_df = pd.DataFrame(data_dict)
+        today_str = datetime.today().strftime('%d-%m-%Y')
+
+        already_issued = False
+        prev_tc_no = ""
+        prev_issue_date = ""
+
+        if os.path.exists(tc_file):
+            try:
+                df_tc = pd.read_excel(tc_file, dtype=str)
+                for _, r_t in df_tc.iterrows():
+                    r_sr = str(r_t.get('ADMISSION NUMBER (SR NO)', '')).strip().replace('.0', '')
+                    r_tc = str(r_t.get('TRANSFER CERTIFICATE NUMBER', '')).strip()
+                    r_dt = str(r_t.get('TC ISSUE DATE', r_t.get('SCHOOL LEAVING DATE', ''))).strip()
+                    if r_sr == sr_no_tc and r_tc and r_tc.lower() not in ['nan', 'none']:
+                        already_issued = True
+                        prev_tc_no = r_tc
+                        prev_issue_date = r_dt if r_dt and r_dt.lower() not in ['nan', 'none'] else 'Recorded'
+                        break
+            except Exception:
+                pass
+
+        def _commit_tc_and_student_db(final_tc_no, final_issue_date, is_dup=False, dup_tc_no="", dup_date=""):
+            if not self.tc_fields['SCHOOL LEAVING DATE'].text.strip():
+                self.tc_fields['SCHOOL LEAVING DATE'].text = final_issue_date
+            if not is_dup:
+                self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text = final_tc_no
+
+            row_data = {k: v.text.strip() for k, v in self.tc_fields.items()}
+            row_data['TC ISSUE DATE'] = final_issue_date
+            row_data['PHOTO PATH'] = getattr(self, 'tc_photo_path_str', '')
+            if is_dup:
+                row_data['DUPLICATE TC NUMBER'] = dup_tc_no
+                row_data['DUPLICATE TC ISSUE DATE'] = dup_date
+                row_data['TC COPY TYPE'] = 'DUPLICATE COPY'
+            else:
+                row_data['TC COPY TYPE'] = 'ORIGINAL COPY'
+
+            all_tc_cols = list(row_data.keys())
             if not os.path.exists(tc_file):
-                new_df.to_excel(tc_file, index=False)
+                pd.DataFrame([row_data], columns=all_tc_cols).to_excel(tc_file, index=False)
             else:
                 old_tc = pd.read_excel(tc_file, dtype=str)
+                for col_e in old_tc.columns:
+                    if col_e not in all_tc_cols:
+                        all_tc_cols.append(col_e)
                 kept_tc = []
-                for _, r_tc in old_tc.iterrows():
-                    if not (tc_num and str(r_tc.get('TRANSFER CERTIFICATE NUMBER', '')).strip() == tc_num):
-                        kept_tc.append(dict(r_tc))
-                cleaned_tc = pd.DataFrame(kept_tc, columns=old_tc.columns)
-                pd.concat([cleaned_tc, new_df], ignore_index=True).to_excel(tc_file, index=False)
-                
-            # 2. मुख्य Student_Database.xlsx में बच्चे का स्टेटस 'Left School with TC' और TC विवरण अपडेट करना (Windows + Android सुरक्षित)
-            if sr_no_tc and os.path.exists(EXCEL_FILE):
+                for _, r_old in old_tc.iterrows():
+                    old_sr = str(r_old.get('ADMISSION NUMBER (SR NO)', '')).strip().replace('.0', '')
+                    if old_sr == sr_no_tc:
+                        continue
+                    kept_tc.append({c: ('' if str(r_old.get(c, '')).lower() in ['nan', 'none'] else str(r_old.get(c, '')).strip()) for c in all_tc_cols})
+                kept_tc.append({c: row_data.get(c, '') for c in all_tc_cols})
+                pd.DataFrame(kept_tc, columns=all_tc_cols).to_excel(tc_file, index=False)
+
+            if os.path.exists(EXCEL_FILE):
                 st_df = pd.read_excel(EXCEL_FILE, dtype=str)
-                tc_sess_yr = get_academic_session_start_year(leaving_date)
+                tc_sess_yr = get_academic_session_start_year(final_issue_date)
                 tc_sess_col = f"SESSION_{tc_sess_yr}_{tc_sess_yr+1}"
 
                 all_st_cols = list(st_df.columns)
-                for extra_c in ['STUDENT STATUS', 'TC NUMBER', 'TERMINATION DATE', 'TC REASON', tc_sess_col]:
-                    if extra_c not in all_st_cols:
-                        all_st_cols.append(extra_c)
+                extra_cols = ['STUDENT STATUS', 'TC NUMBER', 'TC ISSUE DATE', 'TERMINATION DATE', 'TC REASON', tc_sess_col]
+                if is_dup:
+                    extra_cols.extend(['DUPLICATE TC NUMBER', 'DUPLICATE TC ISSUE DATE'])
+                for ec in extra_cols:
+                    if ec not in all_st_cols:
+                        all_st_cols.append(ec)
 
-                updated_st_rows = []
                 status_msg = f"Left School with TC ({tc_sess_yr}-{tc_sess_yr+1})"
-
+                updated_st_rows = []
                 for _, r_st in st_df.iterrows():
-                    row_d = {col: str(r_st.get(col, '')).strip().replace('nan', '') for col in all_st_cols}
-                    r_sr = row_d.get('SR NO', '').replace('.0', '').strip()
-                    if r_sr == sr_no_tc:
-                        row_d['STUDENT STATUS'] = status_msg
-                        row_d['TC NUMBER'] = tc_num
-                        row_d['TERMINATION DATE'] = leaving_date
-                        row_d['TC REASON'] = leaving_reason
-                        row_d[tc_sess_col] = status_msg
-                        row_d['CLASS'] = status_msg
-                    updated_st_rows.append(row_d)
+                    rd = {c: ('' if str(r_st.get(c, '')).lower() in ['nan', 'none'] else str(r_st.get(c, '')).strip()) for c in all_st_cols}
+                    if rd.get('SR NO', '').replace('.0', '').strip() == sr_no_tc:
+                        rd['STUDENT STATUS'] = status_msg
+                        rd['CLASS'] = status_msg
+                        rd['TC NUMBER'] = final_tc_no
+                        rd['TC ISSUE DATE'] = final_issue_date
+                        rd['TERMINATION DATE'] = final_issue_date
+                        rd['TC REASON'] = self.tc_fields['SCHOOL LEAVING REASON'].text.strip()
+                        rd[tc_sess_col] = status_msg
+                        if is_dup:
+                            rd['DUPLICATE TC NUMBER'] = dup_tc_no
+                            rd['DUPLICATE TC ISSUE DATE'] = dup_date
+                    updated_st_rows.append(rd)
 
                 pd.DataFrame(updated_st_rows, columns=all_st_cols).to_excel(EXCEL_FILE, index=False)
-                
-            self.popup('Success', f"TC Saved & Student (SR No: {sr_no_tc}) marked as 'Left School with TC' in Master Database!")
-            self.reset_tc_fields_action(None)
-        except Exception as e:
-            self.popup('Error', f"TC Sync Error: {str(e)}")
 
+            if hasattr(self, '_excel_ram_cache'):
+                self._excel_ram_cache = {}
+
+        if already_issued:
+            pl_dup = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(10))
+            lbl_warn = Label(
+                text=f"ALREADY T.C. ISSUED!\n\nOriginal T.C. Number: {prev_tc_no}\nT.C. Issued Date: {prev_issue_date}\n\nDo you want to issue Duplicate Copy?",
+                color=(1, 0.9, 0.4, 1),
+                bold=True,
+                font_size=sp(13.5) if is_mob else 13.5,
+                halign='center',
+                valign='middle',
+                size_hint_y=None,
+                height=dp(115) if is_mob else 105
+            )
+            lbl_warn.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(8), None)))
+            pl_dup.add_widget(lbl_warn)
+
+            btn_row = BoxLayout(spacing=dp(12), size_hint_y=None, height=dp(44) if is_mob else 38)
+            btn_yes = Button(text='YES (ISSUE DUPLICATE)', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5)
+            btn_no = Button(text='NO / CANCEL', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5)
+            btn_row.add_widget(btn_yes)
+            btn_row.add_widget(btn_no)
+            pl_dup.add_widget(btn_row)
+
+            pop_confirm = Popup(
+                title='Duplicate T.C. Confirmation',
+                content=pl_dup,
+                size_hint=(0.94, 0.48) if is_mob else (0.50, 0.42),
+                auto_dismiss=False,
+                background='',
+                background_color=(0.14, 0.14, 0.14, 0.98)
+            )
+            btn_no.bind(on_press=pop_confirm.dismiss)
+
+            def _open_duplicate_entry_popup(x):
+                pop_confirm.dismiss()
+                pl_in = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(10))
+                pl_in.add_widget(Label(text='Duplicate T.C. Number (Auto Next):', color=(1, 1, 1, 1), bold=True, font_size=sp(13) if is_mob else 13, size_hint_y=None, height=dp(24)))
+                next_dup_auto = self._get_next_auto_tc_number()
+                in_dup_no = TextInput(text=next_dup_auto, multiline=False, halign='center', font_size=sp(15) if is_mob else 14, size_hint_y=None, height=dp(42) if is_mob else 36)
+                pl_in.add_widget(in_dup_no)
+
+                pl_in.add_widget(Label(text='Duplicate T.C. Issued Date (DD-MM-YYYY):', color=(1, 1, 1, 1), bold=True, font_size=sp(13) if is_mob else 13, size_hint_y=None, height=dp(24)))
+                in_dup_dt = TextInput(text=today_str, multiline=False, halign='center', font_size=sp(15) if is_mob else 14, size_hint_y=None, height=dp(42) if is_mob else 36)
+                pl_in.add_widget(in_dup_dt)
+
+                b_act = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44) if is_mob else 38)
+                b_gen = Button(text='SAVE & PRINT DUPLICATE TC', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(12) if is_mob else 12)
+                b_can = Button(text='CANCEL', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12) if is_mob else 12)
+                b_act.add_widget(b_gen); b_act.add_widget(b_can)
+                pl_in.add_widget(b_act)
+
+                pop_in = Popup(
+                    title='Duplicate T.C. Details',
+                    content=pl_in,
+                    size_hint=(0.94, 0.52) if is_mob else (0.48, 0.45),
+                    auto_dismiss=False,
+                    background='',
+                    background_color=(0.14, 0.14, 0.14, 0.98)
+                )
+                b_can.bind(on_press=pop_in.dismiss)
+
+                def _save_dup_and_print(y):
+                    d_no = in_dup_no.text.strip()
+                    d_dt = in_dup_dt.text.strip() or today_str
+                    if not d_no:
+                        self.popup('Alert', 'Please enter Duplicate T.C. Number!')
+                        return
+                    try:
+                        _commit_tc_and_student_db(prev_tc_no, prev_issue_date, is_dup=True, dup_tc_no=d_no, dup_date=d_dt)
+                        pop_in.dismiss()
+                        self.popup('Duplicate T.C. Issued', f"Duplicate T.C. Saved!\nDup T.C. No: {d_no}\nDate: {d_dt}")
+                        self.generate_tc_pdf_report(None, is_duplicate=True, dup_tc_no=d_no, dup_date=d_dt)
+                        self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text = self._get_next_auto_tc_number()
+                    except Exception as ex:
+                        self.popup('Error', str(ex))
+
+                b_gen.bind(on_press=_save_dup_and_print)
+                pop_in.open()
+
+            btn_yes.bind(on_press=_open_duplicate_entry_popup)
+            pop_confirm.open()
+            return
+
+        if not tc_num:
+            self.popup('System Alert', "Please enter Transfer Certificate Number first!")
+            return
+
+        issue_dt = self.tc_fields['SCHOOL LEAVING DATE'].text.strip() or today_str
+        try:
+            _commit_tc_and_student_db(tc_num, issue_dt, is_dup=False)
+            self.popup('T.C. Issued Successfully', f"Original T.C. Issued!\nT.C. Number: {tc_num}\nIssued Date: {issue_dt}\nSaved in Student & T.C. Database.")
+            self.generate_tc_pdf_report(None, is_duplicate=False)
+            self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text = self._get_next_auto_tc_number()
+        except Exception as e:
+            self.popup('T.C. Issue Error', str(e))
+
+    def save_tc_data_action(self, instance):
+        self.issue_tc_master_action(instance)
+    
     def search_tc_data_action(self, instance):
         from kivy.uix.boxlayout import BoxLayout
         from kivy.uix.textinput import TextInput
@@ -7895,7 +8463,7 @@ class DashboardScreen(Screen):
         )
 
         lbl_head = Label(
-            text="Enter TC Number or Admission (SR No):",
+            text="Enter TC Number, SR No, or Student Name:",
             color=(1, 1, 1, 1),
             bold=True,
             font_size=sp(14) if is_mob else 13,
@@ -7930,30 +8498,15 @@ class DashboardScreen(Screen):
         pl.add_widget(b_box)
 
         if is_mob:
-            pop = Popup(
-                title='Search TC Record',
-                content=pl,
-                size_hint=(0.92, 0.36),
-                auto_dismiss=False,
-                background='',
-                background_color=(0.14, 0.14, 0.14, 0.98)
-            )
+            pop = Popup(title='Search TC Record', content=pl, size_hint=(0.92, 0.36), auto_dismiss=False, background='', background_color=(0.14, 0.14, 0.14, 0.98))
         else:
-            pop = Popup(
-                title='Search TC Record',
-                content=pl,
-                size_hint=(None, None),
-                size=(480, 195),
-                auto_dismiss=False,
-                background='',
-                background_color=(0.14, 0.14, 0.14, 0.98)
-            )
+            pop = Popup(title='Search TC Record', content=pl, size_hint=(None, None), size=(480, 195), auto_dismiss=False, background='', background_color=(0.14, 0.14, 0.14, 0.98))
         btn_c.bind(on_press=pop.dismiss)
 
         def find_tc_record(ins):
             q = s_in.text.strip().replace('.0', '').lower()
             if not q:
-                self.popup('Alert', 'Please enter TC Number or SR No!')
+                self.popup('Alert', 'Please enter TC Number, SR No, or Name!')
                 return
 
             tc_file = 'TC_Database.xlsx'
@@ -7969,10 +8522,11 @@ class DashboardScreen(Screen):
 
                 matched_row = None
                 for r_item in tc_records:
-                    tc_v = str(r_item.get('TRANSFER CERTIFICATE NUMBER', '')).strip().replace('.0', '').lower()
+                    tc_v = str(r_item.get('TRANSFER CERTIFICATE NUMBER', '')).strip().lower()
+                    dup_v = str(r_item.get('DUPLICATE TC NUMBER', '')).strip().lower()
                     sr_v = str(r_item.get('ADMISSION NUMBER (SR NO)', '')).strip().replace('.0', '').lower()
                     nm_v = str(r_item.get("STUDENT'S NAME", '')).strip().lower()
-                    if (tc_v and tc_v == q) or (sr_v and sr_v == q) or (q and q in nm_v):
+                    if (tc_v and tc_v == q) or (dup_v and dup_v == q) or (sr_v and sr_v == q) or (q and q in nm_v):
                         matched_row = r_item
                         break
 
@@ -7980,13 +8534,14 @@ class DashboardScreen(Screen):
                     for f in self.tc_fields_list:
                         if f in self.tc_fields:
                             val = str(matched_row.get(f, '')).strip()
-                            if val.endswith('.0'):
-                                val = val[:-2]
-                            if val.lower() in ['nan', 'none']:
-                                val = ""
+                            if val.endswith('.0'): val = val[:-2]
+                            if val.lower() in ['nan', 'none']: val = ""
                             self.tc_fields[f].text = val
+                    sr_loaded = self.tc_fields['ADMISSION NUMBER (SR NO)'].text.strip()
+                    saved_p = str(matched_row.get('PHOTO PATH', '')).strip()
+                    self._load_tc_student_photo(sr_loaded, saved_p)
                     pop.dismiss()
-                    self.popup('Search Engine', "Transfer Certificate Record Loaded Successfully!")
+                    self.popup('Search Engine', "Transfer Certificate Record & Photo Loaded Successfully!")
                 else:
                     self.popup('Not Found', f'No matching TC Record found for "{s_in.text.strip()}"!')
             except Exception as e:
@@ -7994,9 +8549,9 @@ class DashboardScreen(Screen):
 
         btn_f.bind(on_press=find_tc_record)
         pop.open()
-
+    
     def update_tc_data_action(self, instance):
-        tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip().replace('.0', '')
+        tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip()
         if not tc_num:
             self.popup('System Alert', "Transfer Certificate Number is required for updating records!")
             return
@@ -8008,19 +8563,29 @@ class DashboardScreen(Screen):
 
         try:
             old_tc = pd.read_excel(tc_file, dtype=str)
+            all_cols = list(self.tc_fields_list)
+            for c_e in old_tc.columns:
+                if c_e not in all_cols:
+                    all_cols.append(c_e)
+            if 'PHOTO PATH' not in all_cols:
+                all_cols.append('PHOTO PATH')
+
             kept_rows = []
             found = False
             for _, r_tc in old_tc.iterrows():
-                curr_tc = str(r_tc.get('TRANSFER CERTIFICATE NUMBER', '')).strip().replace('.0', '')
+                curr_tc = str(r_tc.get('TRANSFER CERTIFICATE NUMBER', '')).strip()
                 if curr_tc == tc_num:
                     found = True
-                    continue
-                kept_rows.append(dict(r_tc))
+                    updated_row = {c: ('' if str(r_tc.get(c, '')).lower() in ['nan', 'none'] else str(r_tc.get(c, '')).strip()) for c in all_cols}
+                    for k, v in self.tc_fields.items():
+                        updated_row[k] = v.text.strip()
+                    updated_row['PHOTO PATH'] = getattr(self, 'tc_photo_path_str', '')
+                    kept_rows.append(updated_row)
+                else:
+                    kept_rows.append({c: ('' if str(r_tc.get(c, '')).lower() in ['nan', 'none'] else str(r_tc.get(c, '')).strip()) for c in all_cols})
 
             if found:
-                new_row = {k: v.text.strip() for k, v in self.tc_fields.items()}
-                kept_rows.append(new_row)
-                pd.DataFrame(kept_rows, columns=self.tc_fields_list).to_excel(tc_file, index=False)
+                pd.DataFrame(kept_rows, columns=all_cols).to_excel(tc_file, index=False)
                 if hasattr(self, '_excel_ram_cache'):
                     self._excel_ram_cache = {}
                 self.popup('Success', f"TC Number {tc_num} Updated and Synchronized Successfully!")
@@ -8030,7 +8595,7 @@ class DashboardScreen(Screen):
             self.popup('Update Error', f"Write Permission Interruption: {str(e)}")
 
     def delete_tc_data_action(self, instance):
-        tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip().replace('.0', '')
+        tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip()
         if not tc_num:
             self.popup('System Alert', "Enter or Search a TC Record first to trigger deletion!")
             return
@@ -8045,14 +8610,14 @@ class DashboardScreen(Screen):
             kept_rows = []
             found = False
             for _, r_tc in old_tc.iterrows():
-                curr_tc = str(r_tc.get('TRANSFER CERTIFICATE NUMBER', '')).strip().replace('.0', '')
+                curr_tc = str(r_tc.get('TRANSFER CERTIFICATE NUMBER', '')).strip()
                 if curr_tc == tc_num:
                     found = True
                     continue
                 kept_rows.append(dict(r_tc))
 
             if found:
-                pd.DataFrame(kept_rows, columns=self.tc_fields_list).to_excel(tc_file, index=False)
+                pd.DataFrame(kept_rows, columns=old_tc.columns).to_excel(tc_file, index=False)
                 if hasattr(self, '_excel_ram_cache'):
                     self._excel_ram_cache = {}
                 self.reset_tc_fields_action(None)
@@ -8061,39 +8626,41 @@ class DashboardScreen(Screen):
                 self.popup('System Alert', f"TC Number {tc_num} not found in database records!")
         except Exception as e:
             self.popup('Deletion Error', f"Excel Matrix Conflict: {str(e)}")
-
-    def generate_tc_pdf_report(self, instance):
+    def generate_tc_pdf_report(self, instance, is_duplicate=False, dup_tc_no="", dup_date=""):
         import os
+        from datetime import datetime
         st_name = self.tc_fields["STUDENT'S NAME"].text.strip()
         if not st_name:
-            self.popup('System Alert', "Student's Name is blank! Kindly fetch or enter data first."); return
-            
+            self.popup('System Alert', "Student's Name is blank! Kindly fetch or enter data first.")
+            return
+
         try:
             from reportlab.lib.pagesizes import A4
-            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+            from reportlab.lib.units import mm
+            from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
+            from reportlab.lib.styles import ParagraphStyle
             from reportlab.lib import colors
 
-            pdf_filename = f"TC_Official_{self.tc_fields['ADMISSION NUMBER (SR NO)'].text.strip()}_{st_name.replace(' ', '_')}.pdf"
-            
+            sr_clean = self.tc_fields['ADMISSION NUMBER (SR NO)'].text.strip().replace('.0', '')
+            prefix = "DUP_TC" if is_duplicate else "TC_Official"
+            pdf_filename = f"{prefix}_{sr_clean}_{st_name.replace(' ', '_')}.pdf"
+
             doc = SimpleDocTemplate(pdf_filename, pagesize=A4, rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=15)
             story = []
-            
+
             HEADER_MAROON = colors.HexColor("#8B0000")
             OFFICIAL_BLUE = colors.HexColor("#0F4C81")
             STRIP_GREY = colors.HexColor("#A6A6A6")
             GRID_LINE = colors.HexColor("#595959")
-            
-            styles = getSampleStyleSheet()
-            
+
             board_style = ParagraphStyle('BoardHead', fontName='Helvetica-Bold', fontSize=15, leading=18, textColor=HEADER_MAROON, alignment=1)
             sch_style = ParagraphStyle('SchHead', fontName='Helvetica-Bold', fontSize=18, leading=22, textColor=OFFICIAL_BLUE, alignment=1)
             sub_style = ParagraphStyle('SubHead', fontName='Helvetica-Bold', fontSize=10, leading=12, textColor=colors.black, alignment=1)
             strip_style = ParagraphStyle('StripTxt', fontName='Helvetica-Bold', fontSize=11, leading=12, textColor=colors.white, alignment=1)
-            
+
             cell_bold = ParagraphStyle('CellB', fontName='Helvetica-Bold', fontSize=9, leading=11, textColor=colors.black)
             cell_norm = ParagraphStyle('CellN', fontName='Helvetica', fontSize=9, leading=11, textColor=colors.black)
-            
+
             story.append(Spacer(1, 5))
             story.append(Paragraph("<b>UTTAR PRADESH BASIC SHIKSHA PARISHAD, PRAYAGRAJ</b>", board_style))
             story.append(Spacer(1, 2))
@@ -8101,70 +8668,103 @@ class DashboardScreen(Screen):
             story.append(Paragraph(f"BLOCK - WAZIRGANJ, DISTRICT - {self.tc_fields['DISTRICT'].text.strip().upper()}", sub_style))
             story.append(Spacer(1, 4))
             story.append(Paragraph("<b>TRANSFER CERTIFICATE (स्थानांतरण प्रमाण पत्र)</b>", ParagraphStyle('TcTitle', fontName='Helvetica-Bold', fontSize=12, leading=14, textColor=OFFICIAL_BLUE, alignment=1)))
+
+            if is_duplicate:
+                story.append(Spacer(1, 3))
+                story.append(Paragraph(f"<font color='red'><b>[ DUPLICATE COPY / द्वितीय प्रति ]  •  DUP. T.C. NO: {dup_tc_no}  |  ISSUE DATE: {dup_date}</b></font>", ParagraphStyle('DupTitle', fontName='Helvetica-Bold', fontSize=10.5, leading=13, alignment=1)))
+
             story.append(Spacer(1, 4))
-            
             story.append(Paragraph("<b>SESSION - 2026-2027</b>", sub_style))
             story.append(Spacer(1, 6))
-            
+
             s1_data = [[Paragraph("<b>FOR OFFICE USE ONLY</b>", strip_style)]]
             t_s1 = Table(s1_data, colWidths=[565], rowHeights=[20])
-            t_s1.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,-1), STRIP_GREY), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('ALIGN', (0,0), (-1,-1), 'CENTER')]))
+            t_s1.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), STRIP_GREY), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
             story.append(t_s1)
-            
+
+            tc_no_disp = f"{self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip()} (Dup: {dup_tc_no})" if is_duplicate else self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip()
             office_grid = [
-                [Paragraph("<b>TRANSFER CERTIFICATE NO.</b>", cell_bold), Paragraph(self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip(), cell_bold),
+                [Paragraph("<b>TRANSFER CERTIFICATE NO.</b>", cell_bold), Paragraph(tc_no_disp, cell_bold),
                  Paragraph("<b>PEN NUMBER</b>", cell_bold), Paragraph(self.tc_fields['PEN NO'].text.strip(), cell_norm)],
                 [Paragraph("<b>APAAR ID</b>", cell_bold), Paragraph(self.tc_fields["APAAR ID"].text.strip(), cell_norm),
-                 Paragraph("<b>SR NUMBER (ADMISSION NO.)</b>", cell_bold), Paragraph(self.tc_fields['ADMISSION NUMBER (SR NO)'].text.strip(), cell_norm)]
+                 Paragraph("<b>SR NUMBER (ADMISSION NO.)</b>", cell_bold), Paragraph(sr_clean, cell_norm)]
             ]
-            t_office = Table(office_grid, colWidths=[120, 162, 140, 143], rowHeights=[22, 22])
+            t_office = Table(office_grid, colWidths=[125, 157, 140, 143], rowHeights=[22, 22])
             t_office.setStyle(TableStyle([
-                ('GRID', (0,0), (-1,-1), 1, GRID_LINE),
-                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
-                ('BACKGROUND', (0,0), (0,-1), colors.HexColor("#F2F2F2")),
-                ('BACKGROUND', (2,0), (2,-1), colors.HexColor("#F2F2F2")),
-                ('LEFTPADDING', (0,0), (-1,-1), 6)
+                ('GRID', (0, 0), (-1, -1), 1, GRID_LINE),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (0, -1), colors.HexColor("#F2F2F2")),
+                ('BACKGROUND', (2, 0), (2, -1), colors.HexColor("#F2F2F2")),
+                ('LEFTPADDING', (0, 0), (-1, -1), 6)
             ]))
             story.append(t_office)
             story.append(Spacer(1, 4))
-            
+
             s2_data = [[Paragraph("<b>STUDENT DETAIL</b>", strip_style)]]
             t_s2 = Table(s2_data, colWidths=[565], rowHeights=[20])
-            t_s2.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,-1), STRIP_GREY), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('ALIGN', (0,0), (-1,-1), 'CENTER')]))
+            t_s2.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), STRIP_GREY), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
             story.append(t_s2)
-            
+
+            # दाईं तरफ पासपोर्ट फ़ोटो बॉक्स तैयार करना (32mm x 40mm)
+            p_path = getattr(self, 'tc_photo_path_str', '')
+            if not (p_path and os.path.exists(p_path)) and sr_clean:
+                for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                    p_try = os.path.join(PHOTO_DIR, f"{sr_clean}{ext}")
+                    if os.path.exists(p_try):
+                        p_path = p_try
+                        break
+
+            if p_path and os.path.exists(p_path):
+                try:
+                    photo_flow = Image(p_path, width=30*mm, height=38*mm)
+                except Exception:
+                    photo_flow = Paragraph("<b>STUDENT<br/>PHOTO</b>", ParagraphStyle('PhB', fontName='Helvetica-Bold', fontSize=8, alignment=1))
+            else:
+                photo_flow = Paragraph("<b>AFFIX<br/>STUDENT<br/>PHOTO</b>", ParagraphStyle('PhB', fontName='Helvetica-Bold', fontSize=8, alignment=1))
+
+            photo_box_tbl = Table([[photo_flow], [Paragraph("<b>STUDENT PHOTO</b>", ParagraphStyle('PhCap', fontName='Helvetica-Bold', fontSize=7, alignment=1))]], colWidths=[102], rowHeights=[115, 16])
+            photo_box_tbl.setStyle(TableStyle([
+                ('GRID', (0, 0), (-1, -1), 1, OFFICIAL_BLUE),
+                ('BACKGROUND', (0, 1), (0, 1), colors.HexColor("#EBF3FA")),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER')
+            ]))
+            # बाईं तरफ छात्र विवरण और दाईं तरफ टेक्स्ट के सामने फ़ोटो (SPAN के साथ)
             student_grid = [
-                [Paragraph("<b>STUDENT'S FULL NAME</b>", cell_bold), Paragraph(self.tc_fields["STUDENT'S NAME"].text.strip().upper(), cell_bold)],
-                [Paragraph("<b>FATHER'S NAME / GUARDIAN</b>", cell_bold), Paragraph(self.tc_fields["FATHER'S NAME"].text.strip().upper(), cell_norm)],
-                [Paragraph("<b>MOTHER'S NAME</b>", cell_bold), Paragraph(self.tc_fields["MOTHER'S NAME"].text.strip().upper(), cell_norm)],
-                [Paragraph("<b>DATE OF BIRTH (IN NUMBERS)</b>", cell_bold), Paragraph(self.tc_fields["DATE OF BIRTH (IN NUMBERS)"].text.strip(), cell_bold)],
-                [Paragraph("<b>DATE OF BIRTH (IN WORDS)</b>", cell_bold), Paragraph(self.tc_fields["DATE OF BIRTH (IN WORDS)"].text.strip().upper(), cell_norm)],
-                [Paragraph("<b>CATEGORY / CASTE</b>", cell_bold), Paragraph(self.tc_fields["CASTE"].text.strip(), cell_norm)],
-                [Paragraph("<b>RELIGION</b>", cell_bold), Paragraph(self.tc_fields["RELION"].text.strip(), cell_norm)],
-                [Paragraph("<b>AADHAR NUMBER (STUDENT)</b>", cell_bold), Paragraph(self.tc_fields["AADHAR NUMBER"].text.strip(), cell_norm)],
-                [Paragraph("<b>PERMANENT ADDRESS</b>", cell_bold), Paragraph(self.tc_fields["ADDRESS"].text.strip(), cell_norm)],
-                [Paragraph("<b>PLACE OF BIRTH</b>", cell_bold), Paragraph(self.tc_fields["PLACE"].text.strip(), cell_norm)],
-                [Paragraph("<b>TEHSIL</b>", cell_bold), Paragraph(self.tc_fields["TEHSIL"].text.strip(), cell_norm)],
-                [Paragraph("<b>ADMISSION DATE</b>", cell_bold), Paragraph(self.tc_fields['ADMISSION DATE'].text.strip(), cell_norm)],
-                [Paragraph("<b>DURATION OF RESIDENCE IN UP</b>", cell_bold), Paragraph(self.tc_fields["DURATION OF RESIDENCE IN UP"].text.strip(), cell_norm)]
+                [Paragraph("<b>STUDENT'S FULL NAME</b>", cell_bold), Paragraph(st_name.upper(), cell_bold), photo_box_tbl],
+                [Paragraph("<b>FATHER'S NAME / GUARDIAN</b>", cell_bold), Paragraph(self.tc_fields["FATHER'S NAME"].text.strip().upper(), cell_norm), ""],
+                [Paragraph("<b>MOTHER'S NAME</b>", cell_bold), Paragraph(self.tc_fields["MOTHER'S NAME"].text.strip().upper(), cell_norm), ""],
+                [Paragraph("<b>DATE OF BIRTH (IN NUMBERS)</b>", cell_bold), Paragraph(self.tc_fields["DATE OF BIRTH (IN NUMBERS)"].text.strip(), cell_bold), ""],
+                [Paragraph("<b>DATE OF BIRTH (IN WORDS)</b>", cell_bold), Paragraph(self.tc_fields["DATE OF BIRTH (IN WORDS)"].text.strip().upper(), cell_norm), ""],
+                [Paragraph("<b>CATEGORY / CASTE</b>", cell_bold), Paragraph(self.tc_fields["CASTE"].text.strip(), cell_norm), ""],
+                [Paragraph("<b>RELIGION</b>", cell_bold), Paragraph(self.tc_fields["RELION"].text.strip(), cell_norm), ""],
+                [Paragraph("<b>AADHAR NUMBER (STUDENT)</b>", cell_bold), Paragraph(self.tc_fields["AADHAR NUMBER"].text.strip(), cell_norm), ""],
+                [Paragraph("<b>PERMANENT ADDRESS</b>", cell_bold), Paragraph(self.tc_fields["ADDRESS"].text.strip(), cell_norm), ""],
+                [Paragraph("<b>PLACE OF BIRTH</b>", cell_bold), Paragraph(self.tc_fields["PLACE"].text.strip(), cell_norm), ""],
+                [Paragraph("<b>TEHSIL</b>", cell_bold), Paragraph(self.tc_fields["TEHSIL"].text.strip(), cell_norm), ""],
+                [Paragraph("<b>ADMISSION DATE</b>", cell_bold), Paragraph(self.tc_fields['ADMISSION DATE'].text.strip(), cell_norm), ""],
+                [Paragraph("<b>DURATION OF RESIDENCE IN UP</b>", cell_bold), Paragraph(self.tc_fields["DURATION OF RESIDENCE IN UP"].text.strip(), cell_norm), ""]
             ]
-            t_student = Table(student_grid, colWidths=[200, 365], rowHeights=[21]*13)
+            t_student = Table(student_grid, colWidths=[185, 270, 110], rowHeights=[21]*13)
             t_student.setStyle(TableStyle([
-                ('GRID', (0,0), (-1,-1), 1, GRID_LINE),
-                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
-                ('BACKGROUND', (0,0), (0,-1), colors.HexColor("#F9F9F9")),
-                ('LEFTPADDING', (0,0), (-1,-1), 8)
+                ('GRID', (0, 0), (-1, -1), 1, GRID_LINE),
+                ('SPAN', (2, 0), (2, 6)),
+                ('SPAN', (2, 7), (2, 12)),
+                ('VALIGN', (0, 0), (1, -1), 'MIDDLE'),
+                ('VALIGN', (2, 0), (2, 6), 'MIDDLE'),
+                ('ALIGN', (2, 0), (2, 6), 'CENTER'),
+                ('BACKGROUND', (0, 0), (0, -1), colors.HexColor("#F9F9F9")),
+                ('LEFTPADDING', (0, 0), (1, -1), 8)
             ]))
             story.append(t_student)
             story.append(Spacer(1, 4))
-                       
+
             # --- SECTION 3: ACADEMIC DETAIL STRIP ---
             s3_data = [[Paragraph("<b>ACADEMIC DETAIL</b>", strip_style)]]
             t_s3 = Table(s3_data, colWidths=[565], rowHeights=[20])
-            t_s3.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,-1), STRIP_GREY), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('ALIGN', (0,0), (-1,-1), 'CENTER')]))
+            t_s3.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), STRIP_GREY), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
             story.append(t_s3)
-            
-            # School Leaving Parameters Matrix Array
+
             bank_grid = [
                 [Paragraph("<b>HIGHEST CLASS EXAM PASSED</b>", cell_bold), Paragraph(self.tc_fields["HIGHEST EXAM PASSED"].text.strip(), cell_norm),
                  Paragraph("<b>EXAM PASSED DATE</b>", cell_bold), Paragraph(self.tc_fields["EXAM PASSED DATE"].text.strip(), cell_norm)],
@@ -8177,78 +8777,53 @@ class DashboardScreen(Screen):
             ]
             t_bank = Table(bank_grid, colWidths=[180, 115, 150, 120], rowHeights=[21]*4)
             t_bank.setStyle(TableStyle([
-                ('GRID', (0,0), (-1,-1), 1, GRID_LINE),
-                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
-                ('BACKGROUND', (0,0), (0,-1), colors.HexColor("#F9F9F9")),
-                ('BACKGROUND', (2,0), (2,-1), colors.HexColor("#F9F9F9")),
-                ('LEFTPADDING', (0,0), (-1,-1), 6)
+                ('GRID', (0, 0), (-1, -1), 1, GRID_LINE),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (0, -1), colors.HexColor("#F9F9F9")),
+                ('BACKGROUND', (2, 0), (2, -1), colors.HexColor("#F9F9F9")),
+                ('LEFTPADDING', (0, 0), (-1, -1), 6)
             ]))
             story.append(t_bank)
-            story.append(Spacer(1, 120))
-            
-            # --- SECTION 4: OFFICIAL TRI-SIGNATURES FRAMEWORK ROW ---
-            current_date_text = datetime.today().strftime('%d-%m-%Y')
+            story.append(Spacer(1, 95))
+
+            current_date_text = dup_date if (is_duplicate and dup_date) else (self.tc_fields['SCHOOL LEAVING DATE'].text.strip() or datetime.today().strftime('%d-%m-%Y'))
             sig_data = [
                 [Paragraph(f"<b>DATE -</b> {current_date_text}", cell_bold),
                  Paragraph("<b>PRINCIPAL'S SIGNATURE</b><br/>(With Official School Stamp)", ParagraphStyle('H_Sig', fontName='Helvetica-Bold', fontSize=10, alignment=2))]
             ]
             t_sig = Table(sig_data, colWidths=[250, 315], rowHeights=40)
             t_sig.setStyle(TableStyle([
-                ('VALIGN', (0,0), (-1,-1), 'BOTTOM'),
-                ('BOTTOMPADDING', (0,0), (-1,-1), 2),
-                ('ALIGN', (0,0), (0,0), 'LEFT'),   # Strict Table Cell Alignment Lock
-                ('ALIGN', (1,0), (1,0), 'RIGHT')   # Pulls Principal Sign to extreme right corner
-
+                ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+                ('ALIGN', (0, 0), (0, 0), 'LEFT'),
+                ('ALIGN', (1, 0), (1, 0), 'RIGHT')
             ]))
             story.append(t_sig)
-            
-            # --- CANVAS DRAW HOOK FOR THICK BORDER, WATERMARK & LOGO ---
+
             def draw_page_border_frame(canvas, document):
-                import os
                 canvas.saveState()
-                
-                # 1. Double Line Premium Border Frame (Locks offset padding margins)
                 canvas.setStrokeColor(HEADER_MAROON)
                 canvas.setLineWidth(2)
-                canvas.rect(8, 8, 579, 826) 
+                canvas.rect(8, 8, 579, 826)
                 canvas.setStrokeColor(OFFICIAL_BLUE)
                 canvas.setLineWidth(0.8)
                 canvas.rect(11, 11, 573, 820)
-                
-                # 2. Top Right Corner Logo Placement
+
                 if os.path.exists(get_exe_safe_path("logo.png")):
                     try:
-                        # Draws a sharp 55x55 pixel official emblem at top-right corner
                         canvas.drawImage(get_exe_safe_path("logo.png"), 510, 750, width=55, height=55, mask='auto')
-                    except:
+                    except Exception:
                         pass
-                
-                # 3. Center Page Soft Watermark Shading
-                if os.path.exists(get_exe_safe_path("logo.png")):
                     try:
-                        # Sets transparency fill to 8% (0.08) so text stays highly readable
-                        canvas.setFillAlpha(0.08) 
-                        # Positioned precisely at dead center of A4 sheet (250x250)
+                        canvas.setFillAlpha(0.08)
                         canvas.drawImage(get_exe_safe_path("logo.png"), 172, 296, width=250, height=250, mask='auto')
-                    except:
+                    except Exception:
                         pass
-                
-                # Restore state must strictly happen at the very end to protect text fonts opacity
                 canvas.restoreState()
-                
-            # Compiles document elements into ReportLab flowable stream architecture
+
             doc.build(story, onFirstPage=draw_page_border_frame)
-            self.popup('Print Engine', f"UP Government Format TC PDF Generated on Single Page!\nSaved as: {pdf_filename}")
-            
-            import platform
-            if platform.system() == "Windows":
-                open_file_cross_platform(pdf_filename)
-                try:
-                    open_file_cross_platform(pdf_filename, "print")
-                except Exception as print_err:
-                    print("Printer Hardware Connection Check:", str(print_err))
-            else:
-                open_file_cross_platform(pdf_filename)
+            self.popup('Print Engine', f"UP Government Format T.C. PDF Generated!\nSaved as: {pdf_filename}")
+            open_file_cross_platform(pdf_filename)
 
         except Exception as e:
             self.popup('Print Error', f"ReportLab Compiler Interruption: {str(e)}")
@@ -9373,21 +9948,40 @@ class DashboardScreen(Screen):
             ]))
             pdf_story.append(t_summary); pdf_story.append(Spacer(1, 15))
             
-            # 📜 निचली दिनांकवार लेज़र तालिका
-            reg_headers = [Paragraph("<b>TX TYPE</b>", th_style), Paragraph("<b>REC DATE</b>", th_style), Paragraph("<b>OPENING BAL</b>", th_style), Paragraph("<b>AMT RECEIVED</b>", th_style), Paragraph("<b>TOTAL BAL</b>", th_style), Paragraph("<b>EXP DATE</b>", th_style), Paragraph("<b>EXPENDITURE</b>", th_style), Paragraph("<b>CHEQUE NO</b>", th_style), Paragraph("<b>FINAL BALANCE</b>", th_style)]
+            # 📜 निचली दिनांकवार लेज़र तालिका (CHEQUE ISSUED TO कॉलम सहित - कुल चौड़ाई 810pt)
+            reg_headers = [
+                Paragraph("<b>TX TYPE</b>", th_style),
+                Paragraph("<b>REC DATE</b>", th_style),
+                Paragraph("<b>OPENING</b>", th_style),
+                Paragraph("<b>RECEIVED</b>", th_style),
+                Paragraph("<b>TOTAL BAL</b>", th_style),
+                Paragraph("<b>EXP DATE</b>", th_style),
+                Paragraph("<b>EXPENSE</b>", th_style),
+                Paragraph("<b>CHEQUE ISSUED TO</b>", th_style),
+                Paragraph("<b>CHEQUE NO</b>", th_style),
+                Paragraph("<b>FINAL BAL</b>", th_style)
+            ]
             reg_table_rows = [reg_headers]
-            
+
             for idx, r in filtered_df.iterrows():
+                issued_to_str = str(r.get('Cheque Issued To', '---')).strip()
+                if issued_to_str.lower() in ['', 'nan', 'none']:
+                    issued_to_str = '---'
+
                 reg_table_rows.append([
-                    Paragraph(str(r.get('Transaction Type','')), td_norm), Paragraph(str(r.get('Received Date','')), td_norm),
-                    Paragraph(f"{float(r.get('Opening Balance',0)):.2f}", td_norm), Paragraph(f"+{float(r.get('Amount Received',0)):.2f}", td_bold),
-                    Paragraph(f"{float(r.get('Total Balance',0)):.2f}", td_norm), Paragraph(str(r.get('Expenditure Date','')), td_norm),
-                    Paragraph(f"-{float(r.get('Expenditure Amount',0)):.2f}", td_bold), Paragraph(str(r.get('Cheque No','')), td_norm),
-                    Paragraph(f"<b>{float(r.get('Final Balance',0)):.2f}</b>", td_bold)
+                    Paragraph(str(r.get('Transaction Type', '')), td_norm),
+                    Paragraph(str(r.get('Received Date', '')), td_norm),
+                    Paragraph(f"{float(r.get('Opening Balance', 0)):.2f}", td_norm),
+                    Paragraph(f"+{float(r.get('Amount Received', 0)):.2f}", td_bold),
+                    Paragraph(f"{float(r.get('Total Balance', 0)):.2f}", td_norm),
+                    Paragraph(str(r.get('Expenditure Date', '')), td_norm),
+                    Paragraph(f"-{float(r.get('Expenditure Amount', 0)):.2f}", td_bold),
+                    Paragraph(issued_to_str.upper(), td_bold),
+                    Paragraph(str(r.get('Cheque No', '')), td_norm),
+                    Paragraph(f"<b>{float(r.get('Final Balance', 0)):.2f}</b>", td_bold)
                 ])
-                
-            w_tx, w_dt, w_box = 130, 75, 85
-            t_register = Table(reg_table_rows, colWidths=[130, 75, 80, 85, 85, 75, 85, 85, 110], repeatRows=1)
+
+            t_register = Table(reg_table_rows, colWidths=[112, 66, 70, 72, 72, 66, 72, 120, 75, 85], repeatRows=1)
             t_style_rules = [('GRID', (0,0), (-1,-1), 0.8, colors.HexColor("#595959")), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('BACKGROUND', (0,0), (-1,0), NAVY_THEME), ('ALIGN', (0,0), (-1,-1), 'CENTER'), ('TOPPADDING', (0,0), (-1,-1), 6), ('BOTTOMPADDING', (0,0), (-1,-1), 6)]
             for i in range(1, len(reg_table_rows)):
                 if i % 2 == 0: t_style_rules.append(('BACKGROUND', (0, i), (-1, i), LIGHT_BLUE))
@@ -9427,36 +10021,70 @@ class DashboardScreen(Screen):
         os.makedirs(GALLERY_DIR, exist_ok=True)
 
         hdr = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(46) if is_mob else 44, spacing=dp(8), padding=dp(4))
-        hdr.add_widget(Label(text='SCHOOL PHOTO GALLERY (<30KB)', font_size=sp(15) if is_mob else 20, bold=True, color=(0.02, 0.35, 0.2, 1)))
-        btn_cam = Button(text='CAMERA', size_hint_x=None, width=dp(85), background_color=(0.05, 0.45, 0.7, 1), bold=True, font_size=sp(12))
-        btn_gal = Button(text='GALLERY', size_hint_x=None, width=dp(85), background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(12))
+        hdr.add_widget(Label(text='SCHOOL PHOTO GALLERY (<30KB)', font_size=sp(14.5) if is_mob else 20, bold=True, color=(0.02, 0.35, 0.2, 1)))
+        btn_cam = Button(text='CAMERA', size_hint_x=None, width=dp(82), background_color=(0.05, 0.45, 0.7, 1), bold=True, font_size=sp(12))
+        btn_gal = Button(text='+ MULTI PHOTOS', size_hint_x=None, width=dp(115), background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(11.5))
         hdr.add_widget(btn_cam); hdr.add_widget(btn_gal)
         self.content_area.add_widget(hdr)
 
-        def _save_gallery_photo(src_fp):
-            if not src_fp or not os.path.exists(src_fp): return
-            import random
-            fname = f"Gallery_{datetime.now().strftime('%Y%m%d')}_{random.randint(100,999)}.jpg"
-            dest_p = os.path.abspath(os.path.join(GALLERY_DIR, fname))
-            comp_p = compress_image_under_30kb(src_fp, dest_p, max_kb=28)
+        # एक या एक से अधिक फ़ोटो को एक ही इवेंट टाइटल में सेव करने का इंजन
+        def _save_multiple_gallery_photos(src_list):
+            if not src_list:
+                return
+            if isinstance(src_list, str):
+                src_list = [src_list]
+
+            valid_srcs = [p for p in src_list if p and os.path.exists(p)]
+            if not valid_srcs:
+                return
 
             pl = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(8))
-            pl.add_widget(Label(text='Enter Photo Title / Event Name:', bold=True, color=(1,1,1,1), font_size=sp(14)))
+            pl.add_widget(Label(
+                text=f'Selected {len(valid_srcs)} Photo(s)!\nEnter Event Name / Title:',
+                bold=True,
+                color=(1, 1, 1, 1),
+                font_size=sp(13.5),
+                halign='center'
+            ))
             cap_in = CustomText(hint_text='e.g. Annual Function 2026', multiline=False, size_hint_y=None, height=dp(42))
             pl.add_widget(cap_in)
-            btn_ok = Button(text='SAVE TO GALLERY', background_color=(0.05, 0.55, 0.25, 1), bold=True, size_hint_y=None, height=dp(42))
-            pl.add_widget(btn_ok)
-            pop = Popup(title='Photo Caption', content=pl, size_hint=(0.90, 0.38) if is_mob else (0.45, 0.35), background='', background_color=(0.14, 0.14, 0.14, 0.98))
+
+            b_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(42))
+            btn_ok = Button(text=f'SAVE ALL ({len(valid_srcs)})', background_color=(0.05, 0.55, 0.25, 1), bold=True)
+            btn_cn = Button(text='CANCEL', background_color=(0.75, 0.15, 0.15, 1), bold=True)
+            b_row.add_widget(btn_ok); b_row.add_widget(btn_cn)
+            pl.add_widget(b_row)
+
+            pop = Popup(
+                title='Event Photo Upload',
+                content=pl,
+                size_hint=(0.92, 0.42) if is_mob else (0.48, 0.38),
+                auto_dismiss=False,
+                background='',
+                background_color=(0.14, 0.14, 0.14, 0.98)
+            )
+            btn_cn.bind(on_press=pop.dismiss)
 
             def _commit_gal(x):
+                import random
                 title_t = cap_in.text.strip().upper() or 'SCHOOL EVENT'
-                df_n = pd.DataFrame([{'Date': datetime.now().strftime('%d-%m-%Y'), 'Title': title_t, 'Path': comp_p}])
+                today_d = datetime.now().strftime('%d-%m-%Y')
+                new_rows = []
+
+                for idx_p, s_fp in enumerate(valid_srcs, start=1):
+                    fname = f"Gallery_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{idx_p}_{random.randint(100,999)}.jpg"
+                    dest_p = os.path.abspath(os.path.join(GALLERY_DIR, fname))
+                    comp_p = compress_image_under_30kb(s_fp, dest_p, max_kb=28)
+                    new_rows.append({'Date': today_d, 'Title': title_t, 'Path': comp_p})
+
+                df_n = pd.DataFrame(new_rows)
                 if not os.path.exists(GALLERY_DB):
                     df_n.to_excel(GALLERY_DB, index=False)
                 else:
                     pd.concat([pd.read_excel(GALLERY_DB, dtype=str), df_n], ignore_index=True).to_excel(GALLERY_DB, index=False)
+
                 pop.dismiss()
-                self.popup('Saved', 'Compressed Photo (<30KB) added to Gallery!')
+                self.popup('Saved', f"{len(new_rows)} Photo(s) added under '{title_t}'!")
                 self.load_photo_gallery_view()
 
             btn_ok.bind(on_press=_commit_gal)
@@ -9466,12 +10094,12 @@ class DashboardScreen(Screen):
             import random
             tmp_p = os.path.abspath(os.path.join(GALLERY_DIR, f"tmp_{random.randint(1000,9999)}.jpg"))
             if kivy_platform == 'win':
-                select_file_cross_platform("Select Photo", [("Images", "*.png *.jpg *.jpeg")], _save_gallery_photo)
+                select_multiple_images_cross_platform("Select Event Photos", _save_multiple_gallery_photos)
             else:
-                capture_mobile_camera_safe(tmp_p, _save_gallery_photo, self.popup)
+                capture_mobile_camera_safe(tmp_p, lambda fp: _save_multiple_gallery_photos([fp]), self.popup)
 
         btn_cam.bind(on_press=_cam_gal)
-        btn_gal.bind(on_press=lambda x: select_file_cross_platform("Select Photo", [("Images", "*.png *.jpg *.jpeg")], _save_gallery_photo))
+        btn_gal.bind(on_press=lambda x: select_multiple_images_cross_platform("Select Event Photos (Multiple)", _save_multiple_gallery_photos))
 
         sc = ScrollView(do_scroll_x=False, do_scroll_y=True)
         grid = GridLayout(cols=2 if is_mob else 4, spacing=dp(10), padding=dp(8), size_hint_y=None)
@@ -9493,10 +10121,11 @@ class DashboardScreen(Screen):
             try:
                 df_g = pd.read_excel(GALLERY_DB, dtype=str)
                 items = [dict(r) for _, r in df_g.iterrows()]
-            except Exception: pass
+            except Exception:
+                pass
 
         if not items:
-            grid.add_widget(Label(text='No photos uploaded yet. Tap CAMERA or GALLERY above.', color=(0.2, 0.2, 0.2, 1), size_hint_y=None, height=dp(60)))
+            grid.add_widget(Label(text='No photos uploaded yet. Tap CAMERA or + MULTI PHOTOS above.', color=(0.2, 0.2, 0.2, 1), size_hint_y=None, height=dp(60)))
         else:
             for it in reversed(items):
                 p_img = str(it.get('Path', '')).strip()
