@@ -1433,6 +1433,14 @@ class DashboardScreen(Screen):
         self.manager.current = 'login'
 
     def popup(self, title, msg):
+        # जब भी कोई डेटा Save/Update/Issue/Delete हो, तो पीछे से Download फ़ोल्डर में ऑटो-बैकअप करें
+        if any(w in str(title).lower() for w in ['success', 'saved', 'issued', 'updated', 'purged', 'deleted']):
+            try:
+                if hasattr(self, 'sync_all_to_public_download_folder'):
+                    self.sync_all_to_public_download_folder(silent=True)
+            except Exception:
+                pass
+
         is_mob = (kivy_platform != 'win')
         pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 20, spacing=dp(12) if is_mob else 10)
         lbl = Label(text=str(msg), halign='center', valign='middle', color=(1, 1, 1, 1), font_size=sp(14) if is_mob else 14)
@@ -1443,7 +1451,6 @@ class DashboardScreen(Screen):
         pop = Popup(title=str(title), content=pl, size_hint=(0.90, 0.38) if is_mob else (0.5, 0.35), background='', background_color=(0.14, 0.14, 0.14, 0.98))
         cb.bind(on_press=pop.dismiss)
         pop.open()
-
 
     def show_welcome(self, force_reload=False):
         self.content_area.clear_widgets()
@@ -3195,89 +3202,117 @@ class DashboardScreen(Screen):
                 tc_srs.add(s_val.lstrip('0') or '0')
         return tc_srs
 
-    # 💾 [ONE-CLICK BACKUP ENGINE]: सभी Excel फ़ाइलों और फ़ोटो को Download फ़ोल्डर में सेव करना
+    #💾 [ONE-CLICK BACKUP ENGINE]: सभी Excel और Photo Folders को Download/Primary_School_Panauta में सेव करना
     def action_backup_all_data(self, instance=None):
+        self.sync_all_to_public_download_folder(silent=False)
+
+    def sync_all_to_public_download_folder(self, silent=False):
         import os, shutil
-        from datetime import datetime
-
-        # मोबाइल और कंप्यूटर दोनों के लिए Download फ़ोल्डर का सही पाथ
-        if kivy_platform == 'android':
-            base_dl = '/storage/emulated/0/Download'
+        if kivy_platform != 'android':
+            target_root = os.path.join(os.path.expanduser('~'), 'Downloads', 'Primary_School_Panauta')
         else:
-            base_dl = os.path.join(os.path.expanduser('~'), 'Downloads')
+            target_root = '/storage/emulated/0/Download/Primary_School_Panauta'
 
-        backup_dir = os.path.join(base_dl, 'Panauta_School_Backup')
         try:
-            os.makedirs(backup_dir, exist_ok=True)
-            copied_files = []
+            # Android पर All Files Access परमिशन चेक करना
+            if kivy_platform == 'android':
+                try:
+                    from jnius import autoclass
+                    Environment = autoclass('android.os.Environment')
+                    if not Environment.isExternalStorageManager():
+                        PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                        Intent = autoclass('android.content.Intent')
+                        Settings = autoclass('android.provider.Settings')
+                        Uri = autoclass('android.net.Uri')
+                        intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                        intent.setData(Uri.parse(f"package:{PythonActivity.mActivity.getPackageName()}"))
+                        PythonActivity.mActivity.startActivity(intent)
+                        if not silent:
+                            self.popup('Permission Required', 'Kripya khulne wali screen par "Allow access to manage all files" ON karein aur dubara Backup dabayein.')
+                        return
+                except Exception:
+                    pass
 
-            # 1. सभी Excel (.xlsx) डेटाबेस फ़ाइलें कॉपी करना
+            os.makedirs(target_root, exist_ok=True)
+            copied_count = 0
+
+            # 1. सभी Excel (.xlsx) डेटाबेस फ़ाइलें कॉपी करें
             for fname in os.listdir(os.getcwd()):
                 if fname.lower().endswith('.xlsx'):
                     src_f = os.path.join(os.getcwd(), fname)
-                    dst_f = os.path.join(backup_dir, fname)
+                    dst_f = os.path.join(target_root, fname)
                     shutil.copy2(src_f, dst_f)
-                    copied_files.append(fname)
+                    copied_count += 1
 
-            # 2. सभी बच्चों की फ़ोटो (PHOTO_DIR) कॉपी करना
-            if 'PHOTO_DIR' in globals() and os.path.exists(PHOTO_DIR):
-                backup_photos = os.path.join(backup_dir, 'Student_Photos')
-                os.makedirs(backup_photos, exist_ok=True)
-                for p_name in os.listdir(PHOTO_DIR):
-                    src_p = os.path.join(PHOTO_DIR, p_name)
-                    if os.path.isfile(src_p):
-                        shutil.copy2(src_p, os.path.join(backup_photos, p_name))
+            # 2. सभी फ़ोटो फ़ोल्डर्स कॉपी करें
+            photo_folders = ['Photos', 'Staff_Photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
+            for folder_name in photo_folders:
+                src_dir = os.path.join(os.getcwd(), folder_name)
+                if os.path.exists(src_dir) and os.path.isdir(src_dir):
+                    dst_dir = os.path.join(target_root, folder_name)
+                    os.makedirs(dst_dir, exist_ok=True)
+                    for img_file in os.listdir(src_dir):
+                        s_img = os.path.join(src_dir, img_file)
+                        if os.path.isfile(s_img):
+                            shutil.copy2(s_img, os.path.join(dst_dir, img_file))
+                            copied_count += 1
 
-            time_str = datetime.now().strftime("%d-%m-%Y %I:%M %p")
-            if copied_files:
-                self.popup(
-                    'Backup Successful',
-                    f"✅ {len(copied_files)} Database Files Saved!\n\n"
-                    f"Folder: Download / Panauta_School_Backup\n"
-                    f"Time: {time_str}"
-                )
-            else:
-                self.popup('Backup Info', 'Abhi koi Excel database file nahi bani hai.')
+            # 3. Android File Manager को तुरंत रिफ्रेश करें
+            if kivy_platform == 'android':
+                try:
+                    from jnius import autoclass
+                    MediaScannerConnection = autoclass('android.media.MediaScannerConnection')
+                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                    MediaScannerConnection.scanFile(PythonActivity.mActivity, [target_root], None, None)
+                except Exception:
+                    pass
+
+            if not silent:
+                self.popup('Folder Sync Complete', f"✅ {copied_count} Files & Photos Saved!\n\nLocation:\nInternal Storage > Download > Primary_School_Panauta")
         except Exception as e:
-            self.popup('Backup Error', f"Backup fail ho gaya:\n{str(e)}")
+            if not silent:
+                self.popup('Folder Error', f"File Manager me save nahi ho paya:\n{str(e)}")
 
-    # 🔄 [ONE-CLICK RESTORE ENGINE]: Download फ़ोल्डर से पुराना डेटा वापस ऐप में लाना
+    # 🔄 [ONE-CLICK RESTORE ENGINE]: Download/Primary_School_Panauta से सारा डेटा और फ़ोटो वापस ऐप में लाना
     def action_restore_all_data(self, instance=None):
         import os, shutil
-
-        if kivy_platform == 'android':
-            base_dl = '/storage/emulated/0/Download'
+        if kivy_platform != 'android':
+            backup_dir = os.path.join(os.path.expanduser('~'), 'Downloads', 'Primary_School_Panauta')
         else:
-            base_dl = os.path.join(os.path.expanduser('~'), 'Downloads')
+            backup_dir = '/storage/emulated/0/Download/Primary_School_Panauta'
 
-        backup_dir = os.path.join(base_dl, 'Panauta_School_Backup')
         if not os.path.exists(backup_dir):
-            self.popup('Restore Alert', 'Download folder me "Panauta_School_Backup" nahi mila!')
+            self.popup('Restore Alert', 'Download folder me "Primary_School_Panauta" nahi mila!')
             return
 
         try:
             restored_count = 0
+            # 1. सभी Excel फ़ाइलें वापस ऐप में लाएं
             for fname in os.listdir(backup_dir):
                 if fname.lower().endswith('.xlsx'):
                     shutil.copy2(os.path.join(backup_dir, fname), os.path.join(os.getcwd(), fname))
                     restored_count += 1
 
-            backup_photos = os.path.join(backup_dir, 'Student_Photos')
-            if 'PHOTO_DIR' in globals() and os.path.exists(backup_photos):
-                os.makedirs(PHOTO_DIR, exist_ok=True)
-                for p_name in os.listdir(backup_photos):
-                    src_p = os.path.join(backup_photos, p_name)
-                    if os.path.isfile(src_p):
-                        shutil.copy2(src_p, os.path.join(PHOTO_DIR, p_name))
+            # 2. सभी फ़ोटो फ़ोल्डर्स वापस ऐप में लाएं
+            photo_folders = ['Photos', 'Staff_Photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
+            for folder_name in photo_folders:
+                src_p_dir = os.path.join(backup_dir, folder_name)
+                if os.path.exists(src_p_dir) and os.path.isdir(src_p_dir):
+                    dst_p_dir = os.path.join(os.getcwd(), folder_name)
+                    os.makedirs(dst_p_dir, exist_ok=True)
+                    for img_file in os.listdir(src_p_dir):
+                        s_img = os.path.join(src_p_dir, img_file)
+                        if os.path.isfile(s_img):
+                            shutil.copy2(s_img, os.path.join(dst_p_dir, img_file))
+                            restored_count += 1
 
             # RAM कैश साफ़ करें ताकि नया डेटा तुरंत दिखे
             if hasattr(self, '_excel_ram_cache'):
                 self._excel_ram_cache = {}
 
-            self.popup('Restore Successful', f"✅ {restored_count} Database Files Restored!\nApp me purana data wapas aa gaya hai.")
+            self.popup('Restore Successful', f"✅ {restored_count} Files & Photos Restored!\nApp me purana data wapas aa gaya hai.")
         except Exception as e:
             self.popup('Restore Error', f"Restore fail ho gaya:\n{str(e)}")
-
 
     def _is_student_active_in_session(self, row, target_year_str, tc_sr_set):
         raw_sr = str(row.get('SR NO', '')).strip().split('.')[0].strip()
@@ -10253,10 +10288,11 @@ class DashboardScreen(Screen):
                                         files_payload[f"{p_dir}/{img_fn}"] = base64.b64encode(fp.read()).decode('utf-8')
                     _send_post_follow_redirect(url, {'action': 'upload', 'files': files_payload})
                     def _ok_ui(dt):
+                        self.sync_all_to_public_download_folder(silent=True)
                         btn_push.text = '1. UPLOAD / BACKUP DATA TO GOOGLE DRIVE'
                         btn_push.disabled = False
                         pop.dismiss()
-                        self.popup('Drive Backup Complete', f"{len(files_payload)} Database & Photo files uploaded to Google Drive!")
+                        self.popup('Drive Backup Complete', f"{len(files_payload)} Database & Photo files uploaded to Google Drive & Saved in Download Folder!")
                     Clock.schedule_once(_ok_ui, 0)
                 except Exception as ex:
                     err_txt = str(ex)
@@ -10300,10 +10336,13 @@ class DashboardScreen(Screen):
                             fp.write(base64.b64decode(b64_data))
 
                     def _ok_dl(dt):
+                        if hasattr(self, '_excel_ram_cache'):
+                            self._excel_ram_cache = {}
+                        self.sync_all_to_public_download_folder(silent=True)
                         btn_pull.text = '2. DOWNLOAD / SYNC DATA FROM GOOGLE DRIVE'
                         btn_pull.disabled = False
                         pop.dismiss()
-                        self.popup('Drive Sync Complete', f"{len(files_map)} Database files synced from Google Drive!")
+                        self.popup('Drive Sync Complete', f"{len(files_map)} Database files synced from Google Drive & Saved in Download Folder!")
                     Clock.schedule_once(_ok_dl, 0)
                 except Exception as ex:
                     err_txt = str(ex)
