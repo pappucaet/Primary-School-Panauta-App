@@ -169,9 +169,9 @@ def capture_mobile_camera_safe(save_path, on_success_callback, popup_func):
     except Exception as e:
         popup_func('Camera Info', f'Camera Error: {str(e)}')
 
-# 📄 Windows + Android दोनों पर PDF/Excel खोलने और Downloads फ़ोल्डर में सेव करने का इंजन
+# 📄 Windows + Android पर PDF/Excel को Download फ़ोल्डर में सेव कर सीधे Adobe PDF में खोलने का इंजन
 def open_file_cross_platform(filepath, operation="open"):
-    import os, shutil
+    import os, shutil, time
     try:
         abs_path = os.path.abspath(filepath)
         if not os.path.exists(abs_path):
@@ -182,63 +182,97 @@ def open_file_cross_platform(filepath, operation="open"):
             return
 
         if kivy_platform == 'android':
-            # 1. फ़ाइल को पब्लिक Download/Primary_School_Panauta फ़ोल्डर में सुरक्षित कॉपी करें
+            # 1. फ़ाइल को सार्वजनिक Download/Primary_School_Panauta फ़ोल्डर में कॉपी करें
             target_dir = PUBLIC_EXPORT_DIR if 'PUBLIC_EXPORT_DIR' in globals() and PUBLIC_EXPORT_DIR else '/storage/emulated/0/Download/Primary_School_Panauta'
-            try:
-                os.makedirs(target_dir, exist_ok=True)
-                pub_copy = os.path.join(target_dir, os.path.basename(abs_path))
-                if os.path.abspath(pub_copy) != abs_path:
-                    shutil.copy2(abs_path, pub_copy)
-                final_path = pub_copy if os.path.exists(pub_copy) else abs_path
-            except Exception as copy_err:
-                print("Public Copy Log:", str(copy_err))
-                final_path = abs_path
+            os.makedirs(target_dir, exist_ok=True)
+            pub_copy = os.path.join(target_dir, os.path.basename(abs_path))
+            if os.path.abspath(pub_copy) != abs_path:
+                shutil.copy2(abs_path, pub_copy)
+            final_path = pub_copy if os.path.exists(pub_copy) else abs_path
 
-            # 2. अपने आप बाहरी PDF/Excel ऐप (Adobe PDF आदि) चुनने का विकल्प खोलें
-            opened_ext = False
-            try:
-                from jnius import autoclass
+            from jnius import autoclass
+            PythonActivity = autoclass('org.kivy.android.PythonActivity')
+            Intent = autoclass('android.content.Intent')
+            MediaScannerConnection = autoclass('android.media.MediaScannerConnection')
+            MediaStoreFiles = autoclass('android.provider.MediaStore$Files')
+            ContentUris = autoclass('android.content.ContentUris')
+            Uri = autoclass('android.net.Uri')
+            File = autoclass('java.io.File')
+
+            context = PythonActivity.mActivity
+            resolver = context.getContentResolver()
+
+            if final_path.lower().endswith('.pdf'):
+                mime = "application/pdf"
+            elif final_path.lower().endswith(('.xlsx', '.xls')):
+                mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            else:
+                mime = "*/*"
+
+            # 2. Android MediaStore में फ़ाइल को तुरंत रजिस्टर करें
+            MediaScannerConnection.scanFile(context, [final_path], [mime], None)
+
+            # 3. MediaStore से सुरक्षित content:// URI निकालें (ताकि Adobe Reader बिना ब्लॉक हुए खोले)
+            content_uri = None
+            for _ in range(5):
+                try:
+                    external_uri = MediaStoreFiles.getContentUri("external")
+                    cursor = resolver.query(
+                        external_uri,
+                        ["_id"],
+                        "_data=?",
+                        [final_path],
+                        None
+                    )
+                    if cursor is not None:
+                        if cursor.moveToFirst():
+                            row_id = cursor.getLong(0)
+                            content_uri = ContentUris.withAppendedId(external_uri, row_id)
+                        cursor.close()
+                    if content_uri is not None:
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.25)
+
+            if content_uri is None:
                 StrictMode = autoclass('android.os.StrictMode')
                 VmPolicyBuilder = autoclass('android.os.StrictMode$VmPolicy$Builder')
                 StrictMode.setVmPolicy(VmPolicyBuilder().build())
+                content_uri = Uri.fromFile(File(final_path))
 
-                PythonActivity = autoclass('org.kivy.android.PythonActivity')
-                Intent = autoclass('android.content.Intent')
-                Uri = autoclass('android.net.Uri')
-                File = autoclass('java.io.File')
-                MediaScannerConnection = autoclass('android.media.MediaScannerConnection')
+            # 4. पहले सीधे Adobe Acrobat Reader (com.adobe.reader) से खोलने का प्रयास करें
+            opened_ext = False
+            if final_path.lower().endswith('.pdf'):
+                try:
+                    adobe_intent = Intent(Intent.ACTION_VIEW)
+                    adobe_intent.setDataAndType(content_uri, mime)
+                    adobe_intent.setPackage("com.adobe.reader")
+                    adobe_intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(adobe_intent)
+                    opened_ext = True
+                except Exception:
+                    opened_ext = False
 
-                context = PythonActivity.mActivity
-                if final_path.lower().endswith('.pdf'):
-                    mime = "application/pdf"
-                elif final_path.lower().endswith(('.xlsx', '.xls')):
-                    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                else:
-                    mime = "*/*"
+            # 5. यदि Adobe Reader न मिले, तो डिफ़ॉल्ट PDF/Excel व्यूअर खोलें
+            if not opened_ext:
+                try:
+                    gen_intent = Intent(Intent.ACTION_VIEW)
+                    gen_intent.setDataAndType(content_uri, mime)
+                    gen_intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    chooser = Intent.createChooser(gen_intent, "Open Report With")
+                    chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(chooser)
+                    opened_ext = True
+                except Exception:
+                    opened_ext = False
 
-                # File Manager को तुरंत रिफ्रेश करें
-                MediaScannerConnection.scanFile(context, [final_path], [mime], None)
-
-                # Adobe PDF आदि खोलने के लिए Intent तैयार करें
-                intent = Intent(Intent.ACTION_VIEW)
-                uri = Uri.fromFile(File(final_path))
-                intent.setDataAndType(uri, mime)
-                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION)
-
-                chooser = Intent.createChooser(intent, "Open With Adobe PDF / Viewer")
-                chooser.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(chooser)
-                opened_ext = True
-            except Exception as ext_err:
-                print("External PDF Chooser Log:", str(ext_err))
-                opened_ext = False
-
-            # 3. केवल तभी ऐप के अंदर PDF दिखाएं जब मोबाइल में कोई बाहरी PDF ऐप न हो
+            # 6. अंतिम विकल्प: इन-बिल्ट PDF व्यूअर
             if not opened_ext and final_path.lower().endswith('.pdf'):
                 _show_android_internal_pdf_viewer(final_path)
+
     except Exception as e:
         print("File Open Log:", str(e))
-
 
 def _show_android_internal_pdf_viewer(pdf_path):
     try:
@@ -5789,42 +5823,57 @@ class DashboardScreen(Screen):
         self.content_area.clear_widgets()
         self.current_view = 'staff_registration'
         is_mob = (kivy_platform != 'win')
-        
+        from kivy.uix.widget import Widget
+
         with self.content_area.canvas.before:
             Color(0.96, 0.96, 0.86, 1)
             self.s_bg = Rectangle(size=self.content_area.size, pos=self.content_area.pos)
         self.content_area.bind(size=lambda ins, val: setattr(self.s_bg, 'size', ins.size), pos=lambda ins, val: setattr(self.s_bg, 'pos', ins.pos))
-        
-        self.content_area.add_widget(Label(text='STAFF DETAIL', font_size=sp(18) if is_mob else 26, bold=True, color=(0,0,0,1), size_hint_y=None, height=dp(36) if is_mob else 45, halign='center'))
-        
-        form_body = BoxLayout(orientation='vertical' if is_mob else 'horizontal', spacing=dp(8) if is_mob else 15, padding=dp(6) if is_mob else 10)
-        
-        scroll = ScrollView(size_hint=(1, 0.72) if is_mob else (0.75, 1))
-        grid = GridLayout(cols=1, spacing=dp(10) if is_mob else 10, size_hint_y=None, padding=5)
-        grid.bind(minimum_height=grid.setter('height'))
-        
-        self.staff_fields_list = ['S NO', 'EHRMS ID', "TEACHER'S NAME", "DESIGNATION", "FATHER/HUSBAND'S NAME", "MOTHER'S NAME", 'GENDER (MALE/FEMALE)', 'DATE OF BIRTH', 'DATE OF BIRTH (IN WORDS)', 'AADHAR NUMBER', 'MOBILE NUMBER', 'EMAIL ID', 'ADDRESS', 'QUALIFICATION', 'FIRST JOINING DATE', 'CURRENT SCHOOL JOINING DATE']
+
+        self.content_area.add_widget(Label(text='STAFF DETAIL', font_size=sp(18) if is_mob else 26, bold=True, color=(0, 0, 0, 1), size_hint_y=None, height=dp(36) if is_mob else 45, halign='center'))
+
+        # मुख्य पेज स्क्रॉल (SMC और Cook Module की तरह)
+        main_scroll = ScrollView(do_scroll_x=False, do_scroll_y=True)
+        staff_main_layout = BoxLayout(orientation='vertical', size_hint_y=None, spacing=dp(10) if is_mob else 12, padding=dp(6) if is_mob else 10)
+        staff_main_layout.bind(minimum_height=staff_main_layout.setter('height'))
+
+        self.staff_fields_list = [
+            'S NO', 'EHRMS ID', "TEACHER'S NAME", 'DESIGNATION',
+            "FATHER/HUSBAND'S NAME", "MOTHER'S NAME", 'GENDER (MALE/FEMALE)',
+            'DATE OF BIRTH', 'DATE OF BIRTH (IN WORDS)', 'AADHAR NUMBER',
+            'MOBILE NUMBER', 'EMAIL ID', 'ADDRESS', 'QUALIFICATION',
+            'FIRST JOINING DATE', 'CURRENT SCHOOL JOINING DATE'
+        ]
         self.staff_fields = {}
         self.staff_master_tabs = []
-        
+
+        # फ़ॉर्म ग्रिड (बिना अंदरूनी स्क्रॉल के, पूरी ऊँचाई के साथ)
+        form_grid = GridLayout(
+            cols=1 if is_mob else 2,
+            spacing=(dp(8), dp(8)) if is_mob else (16, 8),
+            size_hint=(1, None) if is_mob else (0.74, None),
+            padding=4
+        )
+        form_grid.bind(minimum_height=form_grid.setter('height'))
+
         for f in self.staff_fields_list:
-            box = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(44) if is_mob else 38, spacing=dp(8) if is_mob else 10)
-            
-            lbl = Label(text=f, size_hint_x=0.42 if is_mob else 0.38, color=(0.1, 0.3, 0.1, 1), font_size=sp(12) if is_mob else 13, bold=True, halign='left', valign='middle')
+            box = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(44) if is_mob else 38, spacing=dp(8) if is_mob else 8)
+
+            lbl = Label(text=f, size_hint_x=0.42 if is_mob else 0.42, color=(0.1, 0.3, 0.1, 1), font_size=sp(12) if is_mob else 12, bold=True, halign='left', valign='middle')
             lbl.bind(size=lbl.setter('text_size'))
             box.add_widget(lbl)
-            
+
             if f == 'GENDER (MALE/FEMALE)':
-                spin = CustomSpinner(text='Male', values=('Male', 'Female', 'Other'), size_hint_x=0.58 if is_mob else 0.62)
+                spin = CustomSpinner(text='Male', values=('Male', 'Female', 'Other'), size_hint_x=0.58 if is_mob else 0.58)
                 self.staff_fields[f] = spin
                 box.add_widget(spin)
                 self.staff_master_tabs.append(spin)
-                
+
             elif f == 'DESIGNATION':
                 spin_des = CustomSpinner(
                     text='SELECT DESIGNATION',
                     values=('HEAD MASTER', 'ASSISTANT TEACHER', 'SHIKSHAMITRA'),
-                    size_hint_x=0.58 if is_mob else 0.62,
+                    size_hint_x=0.58 if is_mob else 0.58,
                     background_color=(0.15, 0.15, 0.15, 1),
                     color=(1, 1, 1, 1),
                     bold=True
@@ -5832,24 +5881,24 @@ class DashboardScreen(Screen):
                 self.staff_fields[f] = spin_des
                 box.add_widget(spin_des)
                 self.staff_master_tabs.append(spin_des)
-                
+
             else:
                 limit, only_dig = None, False
                 if f in ['S NO', 'EHRMS ID']: only_dig = True
-                elif f in ['AADHAR NUMBER']: limit = 12; only_dig = True
-                elif f in ['MOBILE NUMBER']: limit = 10; only_dig = True
-                
+                elif f == 'AADHAR NUMBER': limit = 12; only_dig = True
+                elif f == 'MOBILE NUMBER': limit = 10; only_dig = True
+
                 if 'DATE' in f and 'WORDS' not in f:
-                    db_box = BoxLayout(orientation='horizontal', size_hint_x=0.58 if is_mob else 0.62, spacing=4)
-                    txt = CustomText(multiline=False, hint_text='DD-MM-YYYY', size_hint_x=0.78 if is_mob else 0.82)
+                    db_box = BoxLayout(orientation='horizontal', size_hint_x=0.58 if is_mob else 0.58, spacing=4)
+                    txt = CustomText(multiline=False, hint_text='DD-MM-YYYY', size_hint_x=0.78 if is_mob else 0.80)
                     if f == 'DATE OF BIRTH':
                         def auto_staff_words(instance, value):
-                            clean = value.replace('-','').replace('/','').strip()
+                            clean = value.replace('-', '').replace('/', '').strip()
                             if len(clean) == 8:
                                 self.staff_fields['DATE OF BIRTH (IN WORDS)'].text = date_to_words_eng(clean)
                         txt.bind(text=auto_staff_words)
-                    
-                    btn_cal = Button(text='📅', size_hint_x=0.22 if is_mob else 0.18, background_color=(0.1, 0.5, 0.3, 1))
+
+                    btn_cal = Button(text='📅', size_hint_x=0.22 if is_mob else 0.20, background_color=(0.1, 0.5, 0.3, 1))
                     btn_cal.bind(on_press=lambda instance, target=txt: self.open_staff_calendar_popup(target))
                     db_box.add_widget(txt); db_box.add_widget(btn_cal)
                     self.staff_fields[f] = txt
@@ -5857,28 +5906,28 @@ class DashboardScreen(Screen):
                     box.add_widget(db_box)
                 else:
                     read_only_mode = True if 'WORDS' in f else False
-                    txt = CustomText(max_chars=limit, only_digits=only_dig, multiline=False, size_hint_x=0.58 if is_mob else 0.62, readonly=read_only_mode)
+                    txt = CustomText(max_chars=limit, only_digits=only_dig, multiline=False, size_hint_x=0.58 if is_mob else 0.58, readonly=read_only_mode)
                     self.staff_fields[f] = txt
                     self.staff_master_tabs.append(txt)
                     box.add_widget(txt)
-            grid.add_widget(box)
-        scroll.add_widget(grid)
+            form_grid.add_widget(box)
 
+        # 📸 फ़ोटो पैनल (SMC और Cook Module जैसा)
         if is_mob:
             photo_panel = BoxLayout(orientation='horizontal', size_hint=(1, None), height=dp(145), padding=(dp(8), dp(6)), spacing=dp(12))
             with photo_panel.canvas.before:
                 Color(0.98, 0.92, 0.74, 1)
                 self.p_rect = Rectangle(size=photo_panel.size, pos=photo_panel.pos)
             photo_panel.bind(size=lambda ins, val: setattr(self.p_rect, 'size', ins.size), pos=lambda ins, val: setattr(self.p_rect, 'pos', ins.pos))
-            
+
             self.staff_photo = Image(source='', size_hint=(None, None), size=(dp(110), dp(132)), allow_stretch=True, keep_ratio=False)
             photo_panel.add_widget(self.staff_photo)
-            
+
             right_stf_box = BoxLayout(orientation='vertical', spacing=dp(8), padding=(0, dp(4)))
             self.staff_photo_path = CustomText(text='', hint_text='Photo Path', multiline=False, size_hint_y=None, height=dp(38))
             right_stf_box.add_widget(self.staff_photo_path)
             self.staff_master_tabs.append(self.staff_photo_path)
-            
+
             b_box = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(38), spacing=dp(8))
             btn_browse = CustomButton(text='GALLERY', size_hint_x=None, width=dp(95), background_color=(0.2, 0.2, 0.2, 1), bold=True)
             btn_browse.bind(on_press=self.browse_staff_photo_action)
@@ -5887,23 +5936,24 @@ class DashboardScreen(Screen):
             b_box.add_widget(btn_browse); b_box.add_widget(btn_cam); right_stf_box.add_widget(b_box)
             right_stf_box.add_widget(BoxLayout())
             photo_panel.add_widget(right_stf_box)
-            
-            form_body.add_widget(photo_panel)
-            form_body.add_widget(scroll)
+
+            staff_main_layout.add_widget(photo_panel)
+            staff_main_layout.add_widget(form_grid)
         else:
-            photo_panel = BoxLayout(orientation='vertical', size_hint_x=0.25, padding=(10, 5, 10, 10), spacing=10)
+            top_row_pc = BoxLayout(orientation='horizontal', size_hint_y=None, height=380, spacing=12)
+            photo_panel = BoxLayout(orientation='vertical', size_hint=(0.26, 1), padding=(10, 5, 10, 10), spacing=10)
             with photo_panel.canvas.before:
                 Color(0.98, 0.92, 0.74, 1)
                 self.p_rect = Rectangle(size=photo_panel.size, pos=photo_panel.pos)
             photo_panel.bind(size=lambda ins, val: setattr(self.p_rect, 'size', ins.size), pos=lambda ins, val: setattr(self.p_rect, 'pos', ins.pos))
-            
-            self.staff_photo = Image(source='', size_hint=(None, None), size=(170, 190), pos_hint={'center_x': 0.5})
+
+            self.staff_photo = Image(source='', size_hint=(None, None), size=(155, 175), pos_hint={'center_x': 0.5})
             photo_panel.add_widget(self.staff_photo)
-            
+
             self.staff_photo_path = CustomText(text='', hint_text='Photo Path', multiline=False, size_hint_y=None, height=36)
             photo_panel.add_widget(self.staff_photo_path)
             self.staff_master_tabs.append(self.staff_photo_path)
-            
+
             b_box = BoxLayout(orientation='horizontal', size_hint_y=None, height=38, spacing=5)
             btn_browse = CustomButton(text='BROWSE', font_size=11, background_color=(0.2, 0.2, 0.2, 1), bold=True)
             btn_browse.bind(on_press=self.browse_staff_photo_action)
@@ -5911,34 +5961,34 @@ class DashboardScreen(Screen):
             btn_cam.bind(on_press=self.capture_staff_camera_action)
             b_box.add_widget(btn_browse); b_box.add_widget(btn_cam); photo_panel.add_widget(b_box)
             photo_panel.add_widget(BoxLayout())
-            
-            form_body.add_widget(scroll)
-            form_body.add_widget(photo_panel)
-        self.content_area.add_widget(form_body)
-        
-        # --- 🛠️ सुधरा हुआ स्टाफ कंट्रोल बटन पैनल (मोबाइल पर स्क्रॉल करने योग्य पट्टी) ---
+
+            top_row_pc.add_widget(form_grid)
+            top_row_pc.add_widget(photo_panel)
+            staff_main_layout.add_widget(top_row_pc)
+
+        # --- 🛠️ कंट्रोल बटन पैनल ---
         al = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 48, spacing=8, padding=(0, 5, 0, 0))
         if is_mob:
             al.size_hint_x = None
             al.bind(minimum_width=al.setter('width'))
-        
+
         self.btn_save_stf = CustomButton(text='ADD/SAVE', background_color=(1, 0, 0, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(115))
         self.btn_save_stf.bind(on_press=self.save_staff_data)
-        
-        self.btn_reset_stf = CustomButton(text='RESET', background_color=(0, 1, 0, 1), bold=True, color=(0,0,0,1), size_hint_x=None if is_mob else 1, width=dp(100))
+
+        self.btn_reset_stf = CustomButton(text='RESET', background_color=(0, 1, 0, 1), bold=True, color=(0, 0, 0, 1), size_hint_x=None if is_mob else 1, width=dp(100))
         self.btn_reset_stf.bind(on_press=self.reset_staff_fields_action)
-        
+
         self.btn_close_stf = CustomButton(text='CLOSE', background_color=(0, 0, 1, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(100))
         self.btn_close_stf.bind(on_press=lambda x: self.show_welcome())
-        
+
         self.btn_search_stf = CustomButton(text='SEARCH', background_color=(1, 0, 1, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(110))
         self.btn_search_stf.bind(on_press=self.search_staff_data_action)
         
         self.btn_update_stf = CustomButton(text='UPDATE', background_color=(0.1, 0.4, 0.6, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(110))
         self.btn_update_stf.bind(on_press=self.save_staff_data)
 
-        self.btn_delete_stf = CustomButton(text='DELETE', background_color=(0, 0.8, 0.8, 1), bold=True, color=(0,0,0,1), size_hint_x=None if is_mob else 1, width=dp(105))
-        
+        self.btn_delete_stf = CustomButton(text='DELETE', background_color=(0, 0.8, 0.8, 1), bold=True, color=(0, 0, 0, 1), size_hint_x=None if is_mob else 1, width=dp(105))
+
         self.btn_print_stf = CustomButton(text='PRINT BIODATA', background_color=(0.1, 0.3, 0.1, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(120))
         self.btn_print_stf.bind(on_press=self.generate_staff_form_pdf)
 
@@ -5947,15 +5997,15 @@ class DashboardScreen(Screen):
 
         for b_stf in [self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf, self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf, self.btn_print_stf, self.btn_print_all_stf]:
             al.add_widget(b_stf)
-        
+
         if is_mob:
             stf_btn_scroll = ScrollView(size_hint=(1, None), height=dp(52), do_scroll_x=True, do_scroll_y=False)
             stf_btn_scroll.add_widget(al)
-            self.content_area.add_widget(stf_btn_scroll)
+            staff_main_layout.add_widget(stf_btn_scroll)
         else:
-            self.content_area.add_widget(al)
+            staff_main_layout.add_widget(al)
 
-        # 📊 नीचे सभी स्टाफ की लाइव सूची (SMC Module की तरह)
+        staff_main_layout.add_widget(Widget(size_hint_y=None, height=dp(8)))
         lbl_stf_list = Label(
             text='LIVE REGISTERED STAFF LIST (Tap Any Row to Edit / Print)',
             font_size=sp(13) if is_mob else 13,
@@ -5966,14 +6016,18 @@ class DashboardScreen(Screen):
             halign='left'
         )
         lbl_stf_list.bind(size=lbl_stf_list.setter('text_size'))
-        self.content_area.add_widget(lbl_stf_list)
+        staff_main_layout.add_widget(lbl_stf_list)
 
-        self.staff_list_box = BoxLayout(orientation='vertical', size_hint_y=None, height=dp(220) if is_mob else 200)
-        self.content_area.add_widget(self.staff_list_box)
+        self.staff_list_box = BoxLayout(orientation='vertical', size_hint_y=None, height=dp(250) if is_mob else 220)
+        staff_main_layout.add_widget(self.staff_list_box)
+
+        main_scroll.add_widget(staff_main_layout)
+        self.content_area.add_widget(main_scroll)
+
         self.refresh_staff_list_grid()
-        
+
         self.staff_master_tabs = self.staff_master_tabs + [
-            self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf, 
+            self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf,
             self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf,
             self.btn_print_stf, self.btn_print_all_stf
         ]
@@ -9561,7 +9615,7 @@ class DashboardScreen(Screen):
     def generate_class_wise_student_list_pdf(self, target_class='All Classes'):
         import os
         from datetime import datetime
-        from reportlab.lib.pagesizes import landscape, A4
+        from reportlab.lib.pagesizes import A4
         from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer
         from reportlab.lib.styles import ParagraphStyle
         from reportlab.lib import colors
@@ -9590,7 +9644,6 @@ class DashboardScreen(Screen):
                 if not r_name or r_name.lower() in ['nan', 'none']:
                     continue
 
-                # केवल Active Students को शामिल करें
                 if hasattr(self, '_is_student_active_in_session'):
                     if not self._is_student_active_in_session(row, curr_sess_str, tc_srs):
                         continue
@@ -9614,7 +9667,6 @@ class DashboardScreen(Screen):
                 self.popup('No Records', f'No active students found for {target_class}!')
                 return
 
-            # कक्षा और SR No. के क्रम में व्यवस्थित करना
             def _sort_key(item):
                 c_s = str(item.get('CLASS', '')).lower().replace('class', '').strip()
                 c_n = int(c_s) if c_s.isdigit() else 99
@@ -9626,34 +9678,33 @@ class DashboardScreen(Screen):
 
             clean_cls_tag = target_class.replace(' ', '_')
             out_pdf = f"Student_Class_List_{clean_cls_tag}_{curr_sess_str.replace('-', '_')}.pdf"
-            doc_pdf = SimpleDocTemplate(out_pdf, pagesize=landscape(A4), rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=18)
+            doc_pdf = SimpleDocTemplate(out_pdf, pagesize=A4, rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=18)
             story = []
 
             NAVY_THEME = colors.HexColor("#0A3663")
             LIGHT_BLUE = colors.HexColor("#F2F7FB")
 
-            h_main = ParagraphStyle('H_M_CL', fontName='Helvetica-Bold', fontSize=17, leading=21, textColor=NAVY_THEME, alignment=1)
-            h_sub = ParagraphStyle('H_S_CL', fontName='Helvetica-Bold', fontSize=10.5, leading=14, textColor=colors.black, alignment=1)
-            th_style = ParagraphStyle('T_H_CL', fontName='Helvetica-Bold', fontSize=8.5, leading=10.5, textColor=colors.white, alignment=1)
-            td_bold = ParagraphStyle('T_B_CL', fontName='Helvetica-Bold', fontSize=8.5, leading=11, textColor=colors.black, alignment=1)
-            td_left = ParagraphStyle('T_L_CL', fontName='Helvetica-Bold', fontSize=8.5, leading=11, textColor=colors.black, alignment=0)
-            td_norm = ParagraphStyle('T_N_CL', fontName='Helvetica', fontSize=8.5, leading=11, textColor=colors.black, alignment=1)
+            h_main = ParagraphStyle('H_M_CL', fontName='Helvetica-Bold', fontSize=14, leading=18, textColor=NAVY_THEME, alignment=1)
+            h_sub = ParagraphStyle('H_S_CL', fontName='Helvetica-Bold', fontSize=9.5, leading=13, textColor=colors.black, alignment=1)
+            th_style = ParagraphStyle('T_H_CL', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.white, alignment=1)
+            td_bold = ParagraphStyle('T_B_CL', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=1)
+            td_left = ParagraphStyle('T_L_CL', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=0)
+            td_norm = ParagraphStyle('T_N_CL', fontName='Helvetica', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=1)
 
-            story.append(Spacer(1, 8))
+            story.append(Spacer(1, 6))
             story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h_main))
             story.append(Paragraph(f"<b>CLASS-WISE STUDENT REGISTER  •  {target_class.upper()}  •  SESSION: {curr_sess_str}</b>", h_sub))
-            story.append(Spacer(1, 12))
-
+            story.append(Spacer(1, 10))
             headers = [
-                Paragraph("<b>S.No.</b>", th_style),
-                Paragraph("<b>SR NO.</b>", th_style),
+                Paragraph("<b>S.No</b>", th_style),
+                Paragraph("<b>SR NO</b>", th_style),
                 Paragraph("<b>STUDENT NAME</b>", th_style),
                 Paragraph("<b>FATHER'S NAME</b>", th_style),
                 Paragraph("<b>MOTHER'S NAME</b>", th_style),
                 Paragraph("<b>D.O.B.</b>", th_style),
                 Paragraph("<b>CLASS</b>", th_style),
-                Paragraph("<b>MOBILE NO.</b>", th_style),
-                Paragraph("<b>SIGNATURE</b>", th_style)
+                Paragraph("<b>MOBILE NO</b>", th_style),
+                Paragraph("<b>SIGN</b>", th_style)
             ]
             table_rows = [headers]
 
@@ -9697,50 +9748,60 @@ class DashboardScreen(Screen):
                     Paragraph("", td_norm)
                 ])
 
-            # कुल चौड़ाई 812pt (Landscape A4 के लिए सटीक)
-            t_list = Table(table_rows, colWidths=[34, 52, 135, 130, 125, 72, 62, 87, 115], repeatRows=1)
+            # Portrait A4 के लिए कुल चौड़ाई 565pt (26+38+95+92+88+54+42+60+70 = 565)
+            t_list = Table(table_rows, colWidths=[26, 38, 95, 92, 88, 54, 42, 60, 70], repeatRows=1)
             st_rules = [
-                ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
+                ('GRID', (0, 0), (-1, -1), 0.7, colors.HexColor("#4A4A4A")),
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('BACKGROUND', (0, 0), (-1, 0), NAVY_THEME),
                 ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
                 ('ALIGN', (2, 1), (2, -1), 'LEFT'),
-                ('LEFTPADDING', (2, 1), (2, -1), 6),
-                ('TOPPADDING', (0, 0), (-1, -1), 5),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), 5)
+                ('LEFTPADDING', (2, 1), (2, -1), 4),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4)
             ]
             for i in range(1, len(table_rows)):
                 if i % 2 == 0:
                     st_rules.append(('BACKGROUND', (0, i), (-1, i), LIGHT_BLUE))
             t_list.setStyle(TableStyle(st_rules))
             story.append(t_list)
-            story.append(Spacer(1, 25))
+            story.append(Spacer(1, 28))
 
             t_sig = Table(
                 [
                     [Paragraph("________________________", td_bold), Paragraph("________________________", td_bold)],
                     [Paragraph("CLASS TEACHER SIGNATURE", td_bold), Paragraph("HEADMASTER SEAL & SIGNATURE", td_bold)]
                 ],
-                colWidths=[406, 406]
+                colWidths=[282.5, 282.5]
             )
             t_sig.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
             story.append(t_sig)
 
-            def draw_cls_list_bg(canvas, document):
+            def draw_first_page_bg(canvas, document):
                 canvas.saveState()
+                # केवल पहले पेज पर ऊपर दोनों तरफ लोगो (Portrait A4 पोजीशन)
                 if os.path.exists(get_exe_safe_path("basic.png")):
-                    canvas.drawImage(get_exe_safe_path("basic.png"), 20, 535, width=48, height=46, mask='auto')
+                    canvas.drawImage(get_exe_safe_path("basic.png"), 18, 786, width=42, height=40, mask='auto')
                 logo_p = get_exe_safe_path("logo.png")
                 if os.path.exists(logo_p):
-                    canvas.drawImage(logo_p, 770, 535, width=48, height=46, mask='auto')
+                    canvas.drawImage(logo_p, 535, 786, width=42, height=40, mask='auto')
                     canvas.saveState()
                     canvas.setFillAlpha(0.04)
-                    canvas.drawImage(logo_p, 296, 150, width=250, height=250, mask='auto')
+                    canvas.drawImage(logo_p, 172, 296, width=250, height=250, mask='auto')
                     canvas.restoreState()
                 canvas.restoreState()
 
-            doc_pdf.build(story, onFirstPage=draw_cls_list_bg, onLaterPages=draw_cls_list_bg)
-            self.popup('Report Hub', f"Class-Wise Student List PDF Generated!\nTotal Students: {len(filtered_students)}\nSaved: {out_pdf}")
+            def draw_later_pages_bg(canvas, document):
+                canvas.saveState()
+                # दूसरे और सभी अगले पेजों पर केवल बीच वाला वॉटरमार्क
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.setFillAlpha(0.04)
+                    canvas.drawImage(logo_p, 172, 296, width=250, height=250, mask='auto')
+                canvas.restoreState()
+
+            doc_pdf.build(story, onFirstPage=draw_first_page_bg, onLaterPages=draw_later_pages_bg)
+            self.popup('Report Hub', f"Class-Wise Student List (A4 Portrait) Generated!\nTotal Students: {len(filtered_students)}\nSaved: {out_pdf}")
             open_file_cross_platform(out_pdf)
         except Exception as ex:
             self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
