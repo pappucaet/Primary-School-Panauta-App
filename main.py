@@ -2444,6 +2444,10 @@ class DashboardScreen(Screen):
         # 🎓 9. [नया विकल्प 3]: CLASS PROMOTION BUTTON
         self.btn_promo_reg = CustomButton(text='CLASS PROMOTION', background_color=(0.55, 0.25, 0.70, 1), bold=True, font_size=10.5, size_hint_x=None if is_mob else 1, width=dp(145))
         self.btn_promo_reg.bind(on_press=self.open_class_promotion_popup)
+        
+        # 🖨️ 10. [नया विकल्प 4]: CLASS-WISE STUDENT LIST PDF BUTTON
+        self.btn_class_list_pdf = CustomButton(text='🖨️ CLASS LIST PDF', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=10.5, size_hint_x=None if is_mob else 1, width=dp(145))
+        self.btn_class_list_pdf.bind(on_press=self.open_class_wise_student_pdf_popup)
 
         # क्रमानुसार सभी बटन्स को रो में सजाना
         al.add_widget(self.btn_save_reg)
@@ -2454,7 +2458,8 @@ class DashboardScreen(Screen):
         al.add_widget(self.btn_download_fmt)
         al.add_widget(self.btn_upload_excel)
         al.add_widget(self.btn_promo_reg)
-
+        al.add_widget(self.btn_class_list_pdf)
+        
         if is_mob:
             btn_scroll = ScrollView(size_hint=(1, None), height=dp(52), do_scroll_x=True, do_scroll_y=False)
             btn_scroll.add_widget(al)
@@ -2463,7 +2468,7 @@ class DashboardScreen(Screen):
             self.content_area.add_widget(al)
         
         # कीबोर्ड टैब श्रृंखला में दोनों बटन्स को आखिरी कतार में हुक किया गया
-        self.reg_master_tabs = self.reg_master_tabs + [self.btn_save_reg, self.btn_reset_reg, self.btn_search_reg, self.btn_update_reg, self.btn_print_reg, self.btn_download_fmt, self.btn_upload_excel, self.btn_promo_reg]
+        self.reg_master_tabs = self.reg_master_tabs + [self.btn_save_reg, self.btn_reset_reg, self.btn_search_reg, self.btn_update_reg, self.btn_print_reg, self.btn_download_fmt, self.btn_upload_excel, self.btn_promo_reg, self.btn_class_list_pdf]
         self.reg_tab_index = 0
 
     # 📥 [बैकएंड इंजन 1]: प्रवेश कक्षा सहित २७ कॉलम्स वाली ब्लैंक टेम्पलेट शीट (Windows + Android क्रॉस-प्लेटफ़ॉर्म)
@@ -5934,10 +5939,13 @@ class DashboardScreen(Screen):
 
         self.btn_delete_stf = CustomButton(text='DELETE', background_color=(0, 0.8, 0.8, 1), bold=True, color=(0,0,0,1), size_hint_x=None if is_mob else 1, width=dp(105))
         
-        self.btn_print_stf = CustomButton(text='PRINT', background_color=(0.1, 0.3, 0.1, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(100))
+        self.btn_print_stf = CustomButton(text='PRINT BIODATA', background_color=(0.1, 0.3, 0.1, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(120))
         self.btn_print_stf.bind(on_press=self.generate_staff_form_pdf)
 
-        for b_stf in [self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf, self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf, self.btn_print_stf]:
+        self.btn_print_all_stf = CustomButton(text='🖨️ PRINT ALL STAFF', background_color=(0.85, 0.45, 0.0, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(145))
+        self.btn_print_all_stf.bind(on_press=self.generate_all_staff_register_pdf)
+
+        for b_stf in [self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf, self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf, self.btn_print_stf, self.btn_print_all_stf]:
             al.add_widget(b_stf)
         
         if is_mob:
@@ -5946,10 +5954,28 @@ class DashboardScreen(Screen):
             self.content_area.add_widget(stf_btn_scroll)
         else:
             self.content_area.add_widget(al)
+
+        # 📊 नीचे सभी स्टाफ की लाइव सूची (SMC Module की तरह)
+        lbl_stf_list = Label(
+            text='LIVE REGISTERED STAFF LIST (Tap Any Row to Edit / Print)',
+            font_size=sp(13) if is_mob else 13,
+            bold=True,
+            color=(0.05, 0.25, 0.45, 1),
+            size_hint_y=None,
+            height=dp(26) if is_mob else 24,
+            halign='left'
+        )
+        lbl_stf_list.bind(size=lbl_stf_list.setter('text_size'))
+        self.content_area.add_widget(lbl_stf_list)
+
+        self.staff_list_box = BoxLayout(orientation='vertical', size_hint_y=None, height=dp(220) if is_mob else 200)
+        self.content_area.add_widget(self.staff_list_box)
+        self.refresh_staff_list_grid()
         
         self.staff_master_tabs = self.staff_master_tabs + [
             self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf, 
-            self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf, self.btn_print_stf
+            self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf,
+            self.btn_print_stf, self.btn_print_all_stf
         ]
         self.staff_tab_index = 0
 
@@ -6113,6 +6139,158 @@ class DashboardScreen(Screen):
 
         except Exception as e: 
             self.popup('Error', f"Saving Staff System Failed: {str(e)}")
+    
+    # 📊 [LIVE STAFF LIST GRID - SMC STYLE WITH 15mm x 20mm PHOTO]
+    def refresh_staff_list_grid(self):
+        if not hasattr(self, 'staff_list_box'):
+            return
+        self.staff_list_box.clear_widgets()
+        stf_file = 'Staff_Database.xlsx'
+        is_mob = (kivy_platform != 'win')
+        import os
+        from kivy.graphics import Color, Rectangle
+        from kivy.uix.scrollview import ScrollView
+        from kivy.uix.gridlayout import GridLayout
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.label import Label
+        from kivy.uix.button import Button
+        from kivy.uix.image import Image
+
+        table_scroll = ScrollView(size_hint=(1, 1), do_scroll_x=True, do_scroll_y=True)
+        grid_table = GridLayout(cols=8, spacing=(1, 1), size_hint_x=None, size_hint_y=None, padding=2)
+        grid_table.bind(minimum_height=grid_table.setter('height'))
+
+        col_w = [dp(48), dp(95), dp(155), dp(135), dp(145), dp(105), dp(72), dp(60)] if is_mob else [45, 90, 155, 130, 145, 105, 72, 58]
+        grid_table.width = sum(col_w)
+        for i, w_slot in enumerate(col_w):
+            grid_table.cols_minimum[i] = w_slot
+
+        with grid_table.canvas.before:
+            Color(0.35, 0.35, 0.35, 1)
+            grid_table.rect = Rectangle(size=grid_table.size, pos=grid_table.pos)
+        grid_table.bind(size=lambda ins, val: setattr(grid_table.rect, 'size', ins.size), pos=lambda ins, val: setattr(grid_table.rect, 'pos', ins.pos))
+
+        def make_hdr_cell(txt, col_idx):
+            lbl = Label(text=txt, color=(1, 1, 1, 1), bold=True, font_size=sp(11.5) if is_mob else 11, size_hint_x=None, width=col_w[col_idx], size_hint_y=None, height=dp(38) if is_mob else 34, halign='center', valign='middle')
+            with lbl.canvas.before:
+                Color(0.05, 0.25, 0.45, 1)
+                lbl.rect = Rectangle(size=lbl.size, pos=lbl.pos)
+            lbl.bind(size=lambda ins, val: setattr(lbl.rect, 'size', ins.size), pos=lambda ins, val: setattr(lbl.rect, 'pos', ins.pos))
+            return lbl
+
+        hdrs = ['S.No', 'EHRMS ID', "Teacher's Name", 'Designation', "Father/Husband Name", 'Mobile No.', 'Photo', 'Action']
+        for i, h in enumerate(hdrs):
+            grid_table.add_widget(make_hdr_cell(h, i))
+
+        def _load_staff_row_to_form(row_d, r_idx_val):
+            self.current_loaded_staff_index = r_idx_val
+            for f in self.staff_fields_list:
+                if f in self.staff_fields:
+                    v = str(row_d.get(f, '')).replace('.0', '').strip()
+                    self.staff_fields[f].text = '' if v.lower() in ['nan', 'none'] else v
+
+            e_id = str(row_d.get('EHRMS ID', '')).replace('.0', '').strip()
+            p_found = ""
+            for folder in [STAFF_PHOTO_DIR, 'staff_photos']:
+                for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                    p_try = os.path.join(folder, f"{e_id}{ext}")
+                    if os.path.exists(p_try):
+                        p_found = p_try; break
+                if p_found: break
+
+            if not p_found:
+                old_p = str(row_d.get('PHOTO_PATH', '')).strip()
+                if old_p and os.path.exists(old_p):
+                    p_found = old_p
+
+            if p_found:
+                self.staff_photo.source = p_found
+                self.staff_photo.reload()
+                self.staff_photo_path.text = os.path.basename(p_found)
+            else:
+                self.staff_photo.source = ''
+                self.staff_photo_path.text = ''
+
+        def make_clickable_cell(txt, bg_c, col_idx, row_dict, r_i, is_bold=False):
+            btn = Button(
+                text=txt, color=(0, 0, 0, 1), bold=is_bold, font_size=sp(12) if is_mob else 11.5,
+                size_hint_x=None, width=col_w[col_idx], size_hint_y=None, height=dp(84) if is_mob else 76,
+                background_normal='', background_down=''
+            )
+            with btn.canvas.before:
+                Color(*bg_c)
+                btn.rect = Rectangle(size=btn.size, pos=btn.pos)
+            btn.bind(size=lambda ins, val: setattr(btn.rect, 'size', ins.size), pos=lambda ins, val: setattr(btn.rect, 'pos', ins.pos))
+            btn.bind(on_press=lambda x: _load_staff_row_to_form(row_dict, r_i))
+            return btn
+
+        def _delete_staff_row(target_ehrms):
+            try:
+                df_old = pd.read_excel(stf_file, dtype=str)
+                kept = [dict(r_o) for _, r_o in df_old.iterrows() if str(r_o.get('EHRMS ID', '')).replace('.0', '').strip() != str(target_ehrms).strip()]
+                pd.DataFrame(kept, columns=df_old.columns).to_excel(stf_file, index=False)
+                self.popup('Deleted', f'Staff EHRMS ID {target_ehrms} deleted!')
+                self.reset_staff_fields_action(None)
+                self.refresh_staff_list_grid()
+            except Exception as ex:
+                self.popup('Error', str(ex))
+
+        if os.path.exists(stf_file):
+            try:
+                df_s = pd.read_excel(stf_file, dtype=str)
+                for idx, row_s in df_s.iterrows():
+                    r_dict = {k: ('' if str(v).strip().lower() in ['nan', 'none'] else str(v).strip()) for k, v in dict(row_s).items()}
+                    if not r_dict.get("TEACHER'S NAME"):
+                        continue
+                    c_bg = (0.98, 0.98, 0.98, 1) if idx % 2 == 0 else (0.92, 0.94, 0.96, 1)
+                    sno_v = r_dict.get('S NO', str(idx + 1)).split('.')[0]
+                    ehrms_v = r_dict.get('EHRMS ID', '').split('.')[0]
+                    mob_v = r_dict.get('MOBILE NUMBER', '').split('.')[0]
+
+                    grid_table.add_widget(make_clickable_cell(sno_v, c_bg, 0, r_dict, idx, is_bold=True))
+                    grid_table.add_widget(make_clickable_cell(ehrms_v, c_bg, 1, r_dict, idx, is_bold=True))
+                    grid_table.add_widget(make_clickable_cell(r_dict.get("TEACHER'S NAME", ''), c_bg, 2, r_dict, idx, is_bold=True))
+                    grid_table.add_widget(make_clickable_cell(r_dict.get('DESIGNATION', ''), c_bg, 3, r_dict, idx))
+                    grid_table.add_widget(make_clickable_cell(r_dict.get("FATHER/HUSBAND'S NAME", ''), c_bg, 4, r_dict, idx))
+                    grid_table.add_widget(make_clickable_cell(mob_v, c_bg, 5, r_dict, idx))
+
+                    photo_cell = BoxLayout(size_hint_x=None, width=col_w[6], size_hint_y=None, height=dp(84) if is_mob else 76, padding=dp(3))
+                    with photo_cell.canvas.before:
+                        Color(*c_bg)
+                        photo_cell.rect = Rectangle(size=photo_cell.size, pos=photo_cell.pos)
+                    photo_cell.bind(size=lambda ins, val: setattr(photo_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(photo_cell.rect, 'pos', ins.pos))
+
+                    p_pth = ""
+                    for folder in [STAFF_PHOTO_DIR, 'staff_photos']:
+                        for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                            p_try = os.path.join(folder, f"{ehrms_v}{ext}")
+                            if os.path.exists(p_try):
+                                p_pth = p_try; break
+                        if p_pth: break
+                    if not p_pth and os.path.exists(r_dict.get('PHOTO_PATH', '')):
+                        p_pth = r_dict.get('PHOTO_PATH', '')
+
+                    if p_pth:
+                        photo_cell.add_widget(Image(source=p_pth, allow_stretch=True, keep_ratio=False))
+                    else:
+                        photo_cell.add_widget(Label(text='No Pic', color=(0.4, 0.4, 0.4, 1), font_size=sp(10) if is_mob else 10))
+                    grid_table.add_widget(photo_cell)
+
+                    btn_cell = BoxLayout(size_hint_x=None, width=col_w[7], size_hint_y=None, height=dp(84) if is_mob else 76, padding=dp(6))
+                    with btn_cell.canvas.before:
+                        Color(*c_bg)
+                        btn_cell.rect = Rectangle(size=btn_cell.size, pos=btn_cell.pos)
+                    btn_cell.bind(size=lambda ins, val: setattr(btn_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(btn_cell.rect, 'pos', ins.pos))
+
+                    btn_del = Button(text='🗑', background_color=(0.75, 0.1, 0.1, 1), font_size=sp(13) if is_mob else 11, bold=True)
+                    btn_del.bind(on_press=lambda inst, eid=ehrms_v: _delete_staff_row(eid))
+                    btn_cell.add_widget(btn_del)
+                    grid_table.add_widget(btn_cell)
+            except Exception:
+                pass
+
+        table_scroll.add_widget(grid_table)
+        self.staff_list_box.add_widget(table_scroll)
 
     def search_staff_data_action(self, instance):
         from kivy.core.window import Window
@@ -9326,6 +9504,246 @@ class DashboardScreen(Screen):
                 open_file_cross_platform(pdf_filename)
         except Exception as e:
             self.popup('Print Error', f"ReportLab Interruption: {str(e)}")
+    
+    # 📋 🖨️ [CLASS-WISE ACTIVE STUDENT REGISTER PDF WITH SIGN COLUMN]
+    def open_class_wise_student_pdf_popup(self, instance):
+        from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.label import Label
+        from kivy.uix.button import Button
+        from kivy.uix.popup import Popup
+
+        is_mob = (kivy_platform != 'win')
+        pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(10))
+
+        lbl_h = Label(
+            text='Select Class to Print Active Student List:',
+            color=(1, 1, 1, 1),
+            bold=True,
+            font_size=sp(14) if is_mob else 13.5,
+            size_hint_y=None,
+            height=dp(28)
+        )
+        pl.add_widget(lbl_h)
+
+        cls_spin = CustomSpinner(
+            text='All Classes',
+            values=('All Classes', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5'),
+            size_hint_y=None,
+            height=dp(44) if is_mob else 38
+        )
+        pl.add_widget(cls_spin)
+
+        b_row = BoxLayout(spacing=dp(12), size_hint_y=None, height=dp(44) if is_mob else 38)
+        btn_gen = Button(text='PRINT PDF LIST', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(13) if is_mob else 13)
+        btn_can = Button(text='CANCEL', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(13) if is_mob else 13)
+        b_row.add_widget(btn_gen)
+        b_row.add_widget(btn_can)
+        pl.add_widget(b_row)
+
+        pop = Popup(
+            title='Class-Wise Student Register Print',
+            content=pl,
+            size_hint=(0.92, 0.38) if is_mob else (0.45, 0.35),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_can.bind(on_press=pop.dismiss)
+
+        def _start_print(x):
+            sel_cls = cls_spin.text.strip()
+            pop.dismiss()
+            self.generate_class_wise_student_list_pdf(sel_cls)
+
+        btn_gen.bind(on_press=_start_print)
+        pop.open()
+
+    def generate_class_wise_student_list_pdf(self, target_class='All Classes'):
+        import os
+        from datetime import datetime
+        from reportlab.lib.pagesizes import landscape, A4
+        from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib import colors
+
+        if not os.path.exists(EXCEL_FILE):
+            self.popup('Alert', 'Student Database (Student_Database.xlsx) not found!')
+            return
+
+        try:
+            all_students = self._get_fast_excel_records(EXCEL_FILE) if hasattr(self, '_get_fast_excel_records') else []
+            if not all_students:
+                df_st = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_students = [dict(r) for _, r in df_st.iterrows()]
+
+            tc_srs = self._get_tc_issued_sr_set() if hasattr(self, '_get_tc_issued_sr_set') else set()
+            now = datetime.today()
+            curr_yr = now.year if now.month >= 4 else (now.year - 1)
+            curr_sess_str = f"{curr_yr}-{curr_yr+1}"
+
+            filtered_students = []
+            target_cls_low = target_class.strip().lower()
+            target_cls_num = target_cls_low.replace('class', '').strip()
+
+            for row in all_students:
+                r_name = str(row.get('NAME', '')).strip()
+                if not r_name or r_name.lower() in ['nan', 'none']:
+                    continue
+
+                # केवल Active Students को शामिल करें
+                if hasattr(self, '_is_student_active_in_session'):
+                    if not self._is_student_active_in_session(row, curr_sess_str, tc_srs):
+                        continue
+                else:
+                    r_sr_chk = str(row.get('SR NO', '')).strip().split('.')[0].lstrip('0') or '0'
+                    st_stat = str(row.get('STUDENT STATUS', row.get('STATUS', ''))).strip().upper()
+                    if r_sr_chk in tc_srs or any(k in st_stat for k in ['TC', 'LEFT', 'PASSOUT', 'PASSED OUT', 'INACTIVE']):
+                        continue
+
+                r_cls_raw = str(row.get('CLASS', '')).strip()
+                r_cls_low = r_cls_raw.lower()
+                r_cls_num = r_cls_low.replace('class', '').strip()
+
+                if target_cls_low != 'all classes':
+                    if r_cls_low != target_cls_low and r_cls_num != target_cls_num:
+                        continue
+
+                filtered_students.append(row)
+
+            if not filtered_students:
+                self.popup('No Records', f'No active students found for {target_class}!')
+                return
+
+            # कक्षा और SR No. के क्रम में व्यवस्थित करना
+            def _sort_key(item):
+                c_s = str(item.get('CLASS', '')).lower().replace('class', '').strip()
+                c_n = int(c_s) if c_s.isdigit() else 99
+                sr_s = str(item.get('SR NO', '')).split('.')[0].strip()
+                sr_n = int(sr_s) if sr_s.isdigit() else 99999
+                return (c_n, sr_n)
+
+            filtered_students.sort(key=_sort_key)
+
+            clean_cls_tag = target_class.replace(' ', '_')
+            out_pdf = f"Student_Class_List_{clean_cls_tag}_{curr_sess_str.replace('-', '_')}.pdf"
+            doc_pdf = SimpleDocTemplate(out_pdf, pagesize=landscape(A4), rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=18)
+            story = []
+
+            NAVY_THEME = colors.HexColor("#0A3663")
+            LIGHT_BLUE = colors.HexColor("#F2F7FB")
+
+            h_main = ParagraphStyle('H_M_CL', fontName='Helvetica-Bold', fontSize=17, leading=21, textColor=NAVY_THEME, alignment=1)
+            h_sub = ParagraphStyle('H_S_CL', fontName='Helvetica-Bold', fontSize=10.5, leading=14, textColor=colors.black, alignment=1)
+            th_style = ParagraphStyle('T_H_CL', fontName='Helvetica-Bold', fontSize=8.5, leading=10.5, textColor=colors.white, alignment=1)
+            td_bold = ParagraphStyle('T_B_CL', fontName='Helvetica-Bold', fontSize=8.5, leading=11, textColor=colors.black, alignment=1)
+            td_left = ParagraphStyle('T_L_CL', fontName='Helvetica-Bold', fontSize=8.5, leading=11, textColor=colors.black, alignment=0)
+            td_norm = ParagraphStyle('T_N_CL', fontName='Helvetica', fontSize=8.5, leading=11, textColor=colors.black, alignment=1)
+
+            story.append(Spacer(1, 8))
+            story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h_main))
+            story.append(Paragraph(f"<b>CLASS-WISE STUDENT REGISTER  •  {target_class.upper()}  •  SESSION: {curr_sess_str}</b>", h_sub))
+            story.append(Spacer(1, 12))
+
+            headers = [
+                Paragraph("<b>S.No.</b>", th_style),
+                Paragraph("<b>SR NO.</b>", th_style),
+                Paragraph("<b>STUDENT NAME</b>", th_style),
+                Paragraph("<b>FATHER'S NAME</b>", th_style),
+                Paragraph("<b>MOTHER'S NAME</b>", th_style),
+                Paragraph("<b>D.O.B.</b>", th_style),
+                Paragraph("<b>CLASS</b>", th_style),
+                Paragraph("<b>MOBILE NO.</b>", th_style),
+                Paragraph("<b>SIGNATURE</b>", th_style)
+            ]
+            table_rows = [headers]
+
+            for idx, st in enumerate(filtered_students, start=1):
+                def _val(k):
+                    v = str(st.get(k, '')).strip()
+                    if v.endswith('.0'):
+                        v = v[:-2]
+                    return '---' if v.lower() in ['', 'nan', 'none'] else v
+
+                sr_v = _val('SR NO')
+                nm_v = _val('NAME').upper()
+                fn_v = _val("FATHER'S NAME").upper()
+                mn_v = _val("MOTHER'S NAME").upper()
+                cls_v = _val('CLASS').upper()
+
+                dob_raw = _val('DATE OF BIRTH (DDMMYYYY)')
+                if dob_raw == '---':
+                    dob_raw = _val('DATE OF BIRTH')
+                c_dt = dob_raw.replace('-', '').replace('/', '').strip()
+                if len(c_dt) == 8 and c_dt.isdigit():
+                    dob_v = f"{c_dt[0:2]}-{c_dt[2:4]}-{c_dt[4:8]}"
+                elif len(c_dt) == 7 and c_dt.isdigit():
+                    dob_v = f"0{c_dt[0]}-{c_dt[1:3]}-{c_dt[3:7]}"
+                else:
+                    dob_v = dob_raw
+
+                mob_v = _val('MOBILE NUMBER')
+                if mob_v == '---':
+                    mob_v = _val('MOBILE NO')
+
+                table_rows.append([
+                    Paragraph(str(idx), td_bold),
+                    Paragraph(sr_v, td_bold),
+                    Paragraph(nm_v, td_left),
+                    Paragraph(fn_v, td_norm),
+                    Paragraph(mn_v, td_norm),
+                    Paragraph(dob_v, td_norm),
+                    Paragraph(cls_v, td_bold),
+                    Paragraph(mob_v, td_norm),
+                    Paragraph("", td_norm)
+                ])
+
+            # कुल चौड़ाई 812pt (Landscape A4 के लिए सटीक)
+            t_list = Table(table_rows, colWidths=[34, 52, 135, 130, 125, 72, 62, 87, 115], repeatRows=1)
+            st_rules = [
+                ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (-1, 0), NAVY_THEME),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('ALIGN', (2, 1), (2, -1), 'LEFT'),
+                ('LEFTPADDING', (2, 1), (2, -1), 6),
+                ('TOPPADDING', (0, 0), (-1, -1), 5),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 5)
+            ]
+            for i in range(1, len(table_rows)):
+                if i % 2 == 0:
+                    st_rules.append(('BACKGROUND', (0, i), (-1, i), LIGHT_BLUE))
+            t_list.setStyle(TableStyle(st_rules))
+            story.append(t_list)
+            story.append(Spacer(1, 25))
+
+            t_sig = Table(
+                [
+                    [Paragraph("________________________", td_bold), Paragraph("________________________", td_bold)],
+                    [Paragraph("CLASS TEACHER SIGNATURE", td_bold), Paragraph("HEADMASTER SEAL & SIGNATURE", td_bold)]
+                ],
+                colWidths=[406, 406]
+            )
+            t_sig.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
+            story.append(t_sig)
+
+            def draw_cls_list_bg(canvas, document):
+                canvas.saveState()
+                if os.path.exists(get_exe_safe_path("basic.png")):
+                    canvas.drawImage(get_exe_safe_path("basic.png"), 20, 535, width=48, height=46, mask='auto')
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.drawImage(logo_p, 770, 535, width=48, height=46, mask='auto')
+                    canvas.saveState()
+                    canvas.setFillAlpha(0.04)
+                    canvas.drawImage(logo_p, 296, 150, width=250, height=250, mask='auto')
+                    canvas.restoreState()
+                canvas.restoreState()
+
+            doc_pdf.build(story, onFirstPage=draw_cls_list_bg, onLaterPages=draw_cls_list_bg)
+            self.popup('Report Hub', f"Class-Wise Student List PDF Generated!\nTotal Students: {len(filtered_students)}\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as ex:
+            self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
 
     def generate_staff_form_pdf(self, instance):
         import os
@@ -9508,6 +9926,135 @@ class DashboardScreen(Screen):
             open_file_cross_platform(pdf_filename)
         except Exception as e:
             self.popup('Print Error', f"ReportLab Interruption: {str(e)}")
+   
+    # 🖨️ 🏛️ [ALL STAFF CONSOLIDATED REGISTER PDF WITH 15mm x 20mm PHOTO]
+    def generate_all_staff_register_pdf(self, instance):
+        import os
+        from reportlab.lib.pagesizes import landscape, A4
+        from reportlab.lib.units import mm
+        from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer, Image
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib import colors
+
+        stf_file = 'Staff_Database.xlsx'
+        if not os.path.exists(stf_file):
+            self.popup('Alert', 'Staff Database is empty! Please save staff details first.')
+            return
+
+        try:
+            df = pd.read_excel(stf_file, dtype=str)
+            staff_rows = [dict(r) for _, r in df.iterrows() if str(r.get("TEACHER'S NAME", '')).strip().lower() not in ['', 'nan', 'none']]
+            if not staff_rows:
+                self.popup('No Data', 'No staff records found in database.')
+                return
+
+            out_pdf = "All_Staff_Consolidated_Register_2026_2027.pdf"
+            doc_pdf = SimpleDocTemplate(out_pdf, pagesize=landscape(A4), rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=18)
+            story = []
+
+            NAVY_THEME = colors.HexColor("#0A3663")
+            LIGHT_BLUE = colors.HexColor("#F2F7FB")
+            h_main = ParagraphStyle('H_M_STF', fontName='Helvetica-Bold', fontSize=17, leading=21, textColor=NAVY_THEME, alignment=1)
+            h_sub = ParagraphStyle('H_S_STF', fontName='Helvetica-Bold', fontSize=10, leading=13, textColor=colors.black, alignment=1)
+            th_style = ParagraphStyle('T_H_STF', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=colors.white, alignment=1)
+            td_bold = ParagraphStyle('T_B_STF', fontName='Helvetica-Bold', fontSize=8, leading=10.5, textColor=colors.black, alignment=1)
+            td_norm = ParagraphStyle('T_N_STF', fontName='Helvetica', fontSize=8, leading=10.5, textColor=colors.black, alignment=1)
+
+            story.append(Spacer(1, 8))
+            story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h_main))
+            story.append(Paragraph("<b>CONSOLIDATED SCHOOL STAFF REGISTER (SESSION: 2026-2027)</b>", h_sub))
+            story.append(Spacer(1, 12))
+
+            headers = [
+                Paragraph("<b>S.No</b>", th_style),
+                Paragraph("<b>EHRMS ID</b>", th_style),
+                Paragraph("<b>TEACHER'S NAME</b>", th_style),
+                Paragraph("<b>DESIGNATION</b>", th_style),
+                Paragraph("<b>FATHER / HUSBAND</b>", th_style),
+                Paragraph("<b>D.O.B.</b>", th_style),
+                Paragraph("<b>QUALIFICATION</b>", th_style),
+                Paragraph("<b>JOINING DATE</b>", th_style),
+                Paragraph("<b>AADHAAR NO.</b>", th_style),
+                Paragraph("<b>MOBILE NO.</b>", th_style),
+                Paragraph("<b>PHOTO</b>", th_style)
+            ]
+            table_data = [headers]
+
+            for idx, r in enumerate(staff_rows, start=1):
+                def _c(k):
+                    v = str(r.get(k, '')).strip()
+                    if v.endswith('.0'): v = v[:-2]
+                    return '---' if v.lower() in ['', 'nan', 'none'] else v
+
+                e_id = _c('EHRMS ID')
+                p_pth = ""
+                for folder in [STAFF_PHOTO_DIR, 'staff_photos']:
+                    for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                        p_try = os.path.join(folder, f"{e_id}{ext}")
+                        if os.path.exists(p_try):
+                            p_pth = p_try; break
+                    if p_pth: break
+                if not p_pth and os.path.exists(str(r.get('PHOTO_PATH', '')).strip()):
+                    p_pth = str(r.get('PHOTO_PATH', '')).strip()
+
+                if p_pth and os.path.exists(p_pth):
+                    try:
+                        img_w = Image(p_pth, width=15*mm, height=20*mm)
+                    except Exception:
+                        img_w = Paragraph("<i>No Pic</i>", td_norm)
+                else:
+                    img_w = Paragraph("<i>No Pic</i>", td_norm)
+
+                table_data.append([
+                    Paragraph(str(idx), td_bold),
+                    Paragraph(e_id, td_bold),
+                    Paragraph(_c("TEACHER'S NAME").upper(), td_bold),
+                    Paragraph(_c('DESIGNATION').upper(), td_norm),
+                    Paragraph(_c("FATHER/HUSBAND'S NAME").upper(), td_norm),
+                    Paragraph(_c('DATE OF BIRTH'), td_norm),
+                    Paragraph(_c('QUALIFICATION').upper(), td_norm),
+                    Paragraph(_c('CURRENT SCHOOL JOINING DATE'), td_norm),
+                    Paragraph(_c('AADHAR NUMBER'), td_norm),
+                    Paragraph(_c('MOBILE NUMBER'), td_norm),
+                    img_w
+                ])
+
+            t_all = Table(table_data, colWidths=[28, 62, 105, 85, 100, 62, 68, 65, 85, 77, 65], repeatRows=1)
+            st_rules = [
+                ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (-1, 0), NAVY_THEME),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4)
+            ]
+            for i in range(1, len(table_data)):
+                if i % 2 == 0:
+                    st_rules.append(('BACKGROUND', (0, i), (-1, i), LIGHT_BLUE))
+            t_all.setStyle(TableStyle(st_rules))
+            story.append(t_all)
+            story.append(Spacer(1, 25))
+
+            t_sig = Table([[Paragraph("________________________", td_bold), Paragraph("________________________", td_bold)],
+                           [Paragraph("VERIFIED BY", td_bold), Paragraph("HEADMASTER SEAL & SIGNATURE", td_bold)]], colWidths=[400, 402])
+            t_sig.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
+            story.append(t_sig)
+
+            def draw_all_stf_bg(canvas, document):
+                canvas.saveState()
+                if os.path.exists(get_exe_safe_path("basic.png")):
+                    canvas.drawImage(get_exe_safe_path("basic.png"), 20, 535, width=48, height=46, mask='auto')
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.drawImage(logo_p, 770, 535, width=48, height=46, mask='auto')
+                    canvas.saveState(); canvas.setFillAlpha(0.04); canvas.drawImage(logo_p, 296, 150, width=250, height=250, mask='auto'); canvas.restoreState()
+                canvas.restoreState()
+
+            doc_pdf.build(story, onFirstPage=draw_all_stf_bg)
+            self.popup('Report Hub', f"All Staff Consolidated Register PDF Generated!\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as ex:
+            self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
 
     def generate_student_report_card_pdf(self, instance):
         import os
