@@ -194,11 +194,51 @@ def open_file_cross_platform(filepath, operation="open"):
                 print("Public Copy Log:", str(copy_err))
                 final_path = abs_path
 
-            # 2. यदि PDF है तो बिना किसी बाहरी एरर के सीधे बिल्ट-इन PDF व्यूअर में खोलें
-            if final_path.lower().endswith('.pdf'):
+            # 2. अपने आप बाहरी PDF/Excel ऐप (Adobe PDF आदि) चुनने का विकल्प खोलें
+            opened_ext = False
+            try:
+                from jnius import autoclass
+                StrictMode = autoclass('android.os.StrictMode')
+                VmPolicyBuilder = autoclass('android.os.StrictMode$VmPolicy$Builder')
+                StrictMode.setVmPolicy(VmPolicyBuilder().build())
+
+                PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                Intent = autoclass('android.content.Intent')
+                Uri = autoclass('android.net.Uri')
+                File = autoclass('java.io.File')
+                MediaScannerConnection = autoclass('android.media.MediaScannerConnection')
+
+                context = PythonActivity.mActivity
+                if final_path.lower().endswith('.pdf'):
+                    mime = "application/pdf"
+                elif final_path.lower().endswith(('.xlsx', '.xls')):
+                    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                else:
+                    mime = "*/*"
+
+                # File Manager को तुरंत रिफ्रेश करें
+                MediaScannerConnection.scanFile(context, [final_path], [mime], None)
+
+                # Adobe PDF आदि खोलने के लिए Intent तैयार करें
+                intent = Intent(Intent.ACTION_VIEW)
+                uri = Uri.fromFile(File(final_path))
+                intent.setDataAndType(uri, mime)
+                intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+                chooser = Intent.createChooser(intent, "Open With Adobe PDF / Viewer")
+                chooser.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(chooser)
+                opened_ext = True
+            except Exception as ext_err:
+                print("External PDF Chooser Log:", str(ext_err))
+                opened_ext = False
+
+            # 3. केवल तभी ऐप के अंदर PDF दिखाएं जब मोबाइल में कोई बाहरी PDF ऐप न हो
+            if not opened_ext and final_path.lower().endswith('.pdf'):
                 _show_android_internal_pdf_viewer(final_path)
     except Exception as e:
         print("File Open Log:", str(e))
+
 
 def _show_android_internal_pdf_viewer(pdf_path):
     try:
@@ -261,7 +301,6 @@ def _show_android_internal_pdf_viewer(pdf_path):
 
 LOGO_FILE = get_exe_safe_path('logo.png')
 BASIC_FILE = get_exe_safe_path('basic.png')
-
 
 def select_file_cross_platform(title_text, filters_list, on_file_selected_callback):
     if kivy_platform == 'win':
@@ -7972,7 +8011,7 @@ class DashboardScreen(Screen):
         except Exception as ex:
             self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
 
-    # =========================================================================
+        # =========================================================================
     # 🎓 MASTER MODULE: TRANSFER CERTIFICATE (T.C.) WITH PHOTO & DUPLICATE ENGINE
     # =========================================================================
     def load_tc_view(self):
@@ -8066,20 +8105,20 @@ class DashboardScreen(Screen):
         grid.bind(minimum_height=grid.setter('height'))
 
         self.tc_fields_list = [
-            'TRANSFER CERTIFICATE NUMBER', 'CASTE',
-            'ADMISSION NUMBER (SR NO)', 'RELION',
+            'ADMISSION NUMBER (SR NO)', 'TRANSFER CERTIFICATE NUMBER',
             'PEN NO', 'APAAR ID',
-            'SCHOOL NAME', 'DURATION OF RESIDENCE IN UP',
-            'PLACE', 'ADDRESS',
-            'DISTRICT', 'TEHSIL',
-            'ADMISSION DATE', 'LAST DATE OF SCHOOL',
-            'SCHOOL LEAVING DATE', 'SCHOOL LEAVING REASON',
-            "STUDENT'S NAME", 'CHARACTER STATUS',
-            'AADHAR NUMBER', 'HIGHEST EXAM PASSED',
-            'DATE OF BIRTH (IN NUMBERS)', 'EXAM PASSED DATE',
-            'DATE OF BIRTH (IN WORDS)', 'LANGUAGE',
-            "FATHER'S NAME", 'OCCUPATION',
-            "MOTHER'S NAME"
+            "STUDENT'S NAME", 'DATE OF BIRTH (IN NUMBERS)',
+            'DATE OF BIRTH (IN WORDS)', 'AADHAR NUMBER',
+            "FATHER'S NAME", "MOTHER'S NAME",
+            'CASTE', 'RELIGION',
+            'OCCUPATION', 'ADDRESS',
+            'PLACE', 'TEHSIL',
+            'DISTRICT', 'DURATION OF RESIDENCE IN UP',
+            'SCHOOL NAME', 'ADMISSION DATE',
+            'LAST DATE OF SCHOOL', 'SCHOOL LEAVING DATE',
+            'SCHOOL LEAVING REASON', 'HIGHEST EXAM PASSED',
+            'EXAM PASSED DATE', 'LANGUAGE',
+            'CHARACTER STATUS'
         ]
         self.tc_fields = {}
 
@@ -8089,7 +8128,7 @@ class DashboardScreen(Screen):
             lbl.bind(size=lbl.setter('text_size'))
             box.add_widget(lbl)
 
-            if f in ['CASTE', 'RELION', 'DURATION OF RESIDENCE IN UP', 'DISTRICT', 'TEHSIL', 'SCHOOL LEAVING REASON', 'CHARACTER STATUS', 'HIGHEST EXAM PASSED', 'LANGUAGE', 'OCCUPATION']:
+            if f in ['CASTE', 'RELIGION', 'DURATION OF RESIDENCE IN UP', 'DISTRICT', 'TEHSIL', 'SCHOOL LEAVING REASON', 'CHARACTER STATUS', 'HIGHEST EXAM PASSED', 'LANGUAGE', 'OCCUPATION']:
                 vals = ['General', 'OBC', 'SC', 'ST'] if f == 'CASTE' else ['Hindu', 'Muslim', 'Sikh', 'Christian']
                 if f == 'DURATION OF RESIDENCE IN UP': vals = ['By Birth', '1 Year', '2 Years', '5 Years', '10 Years']
                 if f == 'CHARACTER STATUS': vals = ['Good', 'Excellent', 'Satisfactory']
@@ -8144,10 +8183,17 @@ class DashboardScreen(Screen):
                                     matched_row = next((r for r in students_list if str(r.get('SR NO', '')).strip().replace('.0', '') == str(s_id)), None)
                                     if matched_row:
                                         mappings = {
-                                            "STUDENT'S NAME": "NAME", "FATHER'S NAME": "FATHER'S NAME",
-                                            "MOTHER'S NAME": "MOTHER'S NAME", "AADHAR NUMBER": "ST Aadhaar NO",
-                                            "ADDRESS": "ADDRESS", "CASTE": "CATEGORY", "PEN NO": "PEN NO",
-                                            "APAAR ID": "APAAR ID", "DATE OF BIRTH (IN NUMBERS)": "DATE OF BIRTH (DDMMYYYY)",
+                                            "STUDENT'S NAME": "NAME",
+                                            "FATHER'S NAME": "FATHER'S NAME",
+                                            "MOTHER'S NAME": "MOTHER'S NAME",
+                                            "AADHAR NUMBER": "ST Aadhaar NO",
+                                            "ADDRESS": "ADDRESS",
+                                            "CASTE": "CATEGORY",
+                                            "RELIGION": "RELIGION",
+                                            "OCCUPATION": "OCCUPATION",
+                                            "PEN NO": "PEN NO",
+                                            "APAAR ID": "APAAR ID",
+                                            "DATE OF BIRTH (IN NUMBERS)": "DATE OF BIRTH (DDMMYYYY)",
                                             "ADMISSION DATE": "ADMISSION DATE"
                                         }
                                         for tc_f, excel_f in mappings.items():
@@ -8160,14 +8206,16 @@ class DashboardScreen(Screen):
                                                     val = f"{c_dt[0:2]}-{c_dt[2:4]}-{c_dt[4:8]}"
                                                 elif len(c_dt) == 7:
                                                     val = f"0{c_dt[0]}-{c_dt[1:3]}-{c_dt[3:7]}"
-                                            if tc_f in self.tc_fields:
+                                            if tc_f in self.tc_fields and val:
                                                 self.tc_fields[tc_f].text = val
                                             if tc_f == "DATE OF BIRTH (IN NUMBERS)" and val:
                                                 clean_d = val.replace('-', '').strip()
                                                 if len(clean_d) == 8:
                                                     self.tc_fields["DATE OF BIRTH (IN WORDS)"].text = date_to_words_eng(clean_d)
-                                        # छात्र की सेव की हुई फ़ोटो भी ऑटो-लोड करें
-                                        self._load_tc_student_photo(s_id)
+                                        excel_photo_p = str(matched_row.get('PHOTO', matched_row.get('PHOTO PATH', ''))).strip()
+                                        if excel_photo_p.lower() in ['nan', 'none']:
+                                            excel_photo_p = ""
+                                        self._load_tc_student_photo(s_id, excel_photo_p)
                                 except Exception as e:
                                     print("TC Lookup Log:", str(e))
                         txt.bind(text=trigger_student_lookup)
@@ -8207,7 +8255,7 @@ class DashboardScreen(Screen):
         self.btn_print_tc.bind(on_press=lambda x: self.generate_tc_pdf_report(x, is_duplicate=False))
 
         self.btn_download_tc_fmt = CustomButton(text='📥 DOWNLOAD FORMAT', background_color=(0.45, 0.45, 0.45, 1), bold=True, font_size=10.5, size_hint_x=None if is_mob else 1, width=dp(145))
-        self.btn_download_tc_fmt.bind(on_press=self.action_download_tc_excel_format if hasattr(self, 'action_download_tc_excel_format') else self.action_download_tc_format)
+        self.btn_download_tc_fmt.bind(on_press=self.action_download_tc_excel_format)
 
         self.btn_upload_tc_excel = CustomButton(text='📤 UPLOAD FROM EXCEL', background_color=(0.35, 0.05, 0.55, 1), bold=True, font_size=10.5, size_hint_x=None if is_mob else 1, width=dp(155))
         self.btn_upload_tc_excel.bind(on_press=self.action_upload_tc_excel_database)
@@ -8226,7 +8274,6 @@ class DashboardScreen(Screen):
         self.tc_tab_index = 0
         self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text = self._get_next_auto_tc_number()
 
-    # 📸 छात्र की सेव की हुई फ़ोटो को SR No. से ऑटो-लोड करना
     def _load_tc_student_photo(self, sr_no_str, saved_path=""):
         import os
         clean_sr = str(sr_no_str).strip().replace('.0', '')
@@ -8234,11 +8281,16 @@ class DashboardScreen(Screen):
         if saved_path and os.path.exists(saved_path):
             found_p = saved_path
         elif clean_sr:
+            no_zero_sr = clean_sr.lstrip('0') or '0'
+            candidate_names = list(dict.fromkeys([clean_sr, no_zero_sr]))
             for folder in [PHOTO_DIR, os.getcwd()]:
-                for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
-                    p_try = os.path.join(folder, f"{clean_sr}{ext}")
-                    if os.path.exists(p_try):
-                        found_p = p_try
+                for c_name in candidate_names:
+                    for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                        p_try = os.path.join(folder, f"{c_name}{ext}")
+                        if os.path.exists(p_try):
+                            found_p = p_try
+                            break
+                    if found_p:
                         break
                 if found_p:
                     break
@@ -8255,7 +8307,6 @@ class DashboardScreen(Screen):
                 self.tc_photo_widget.source = logo_p if os.path.exists(logo_p) else ''
                 self.tc_photo_widget.reload()
 
-    # 🔢 वर्तमान सत्र के लिए 01/2026-27 से अगला T.C. नंबर निकालना
     def _get_next_auto_tc_number(self):
         import os, re
         from datetime import datetime
@@ -8290,8 +8341,6 @@ class DashboardScreen(Screen):
         if 'TRANSFER CERTIFICATE NUMBER' in self.tc_fields:
             self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text = self._get_next_auto_tc_number()
         self._load_tc_student_photo("")
-    
-    # 🎓 [T.C. ISSUE + DUPLICATE T.C. MASTER ENGINE]
     def issue_tc_master_action(self, instance):
         from datetime import datetime
         from kivy.uix.boxlayout import BoxLayout
@@ -8496,7 +8545,6 @@ class DashboardScreen(Screen):
 
     def save_tc_data_action(self, instance):
         self.issue_tc_master_action(instance)
-    
     def search_tc_data_action(self, instance):
         from kivy.uix.boxlayout import BoxLayout
         from kivy.uix.textinput import TextInput
@@ -8584,9 +8632,12 @@ class DashboardScreen(Screen):
                     for f in self.tc_fields_list:
                         if f in self.tc_fields:
                             val = str(matched_row.get(f, '')).strip()
+                            if not val and f == 'RELIGION':
+                                val = str(matched_row.get('RELION', '')).strip()
                             if val.endswith('.0'): val = val[:-2]
                             if val.lower() in ['nan', 'none']: val = ""
-                            self.tc_fields[f].text = val
+                            if val:
+                                self.tc_fields[f].text = val
                     sr_loaded = self.tc_fields['ADMISSION NUMBER (SR NO)'].text.strip()
                     saved_p = str(matched_row.get('PHOTO PATH', '')).strip()
                     self._load_tc_student_photo(sr_loaded, saved_p)
@@ -8604,7 +8655,7 @@ class DashboardScreen(Screen):
 
         btn_f.bind(on_press=find_tc_record)
         pop.open()
-    
+
     def update_tc_data_action(self, instance):
         tc_num = self.tc_fields['TRANSFER CERTIFICATE NUMBER'].text.strip()
         if not tc_num:
@@ -8681,7 +8732,7 @@ class DashboardScreen(Screen):
                 self.popup('System Alert', f"TC Number {tc_num} not found in database records!")
         except Exception as e:
             self.popup('Deletion Error', f"Excel Matrix Conflict: {str(e)}")
-    
+       
     def generate_tc_pdf_report(self, instance, is_duplicate=False, dup_tc_no="", dup_date=""):
         import os
         from datetime import datetime
@@ -8761,13 +8812,16 @@ class DashboardScreen(Screen):
             t_s2.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), STRIP_GREY), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
             story.append(t_s2)
 
-            # दाईं तरफ पासपोर्ट फ़ोटो बॉक्स तैयार करना (32mm x 40mm)
             p_path = getattr(self, 'tc_photo_path_str', '')
             if not (p_path and os.path.exists(p_path)) and sr_clean:
-                for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
-                    p_try = os.path.join(PHOTO_DIR, f"{sr_clean}{ext}")
-                    if os.path.exists(p_try):
-                        p_path = p_try
+                no_z_sr = sr_clean.lstrip('0') or '0'
+                for c_nm in list(dict.fromkeys([sr_clean, no_z_sr])):
+                    for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                        p_try = os.path.join(PHOTO_DIR, f"{c_nm}{ext}")
+                        if os.path.exists(p_try):
+                            p_path = p_try
+                            break
+                    if p_path:
                         break
 
             if p_path and os.path.exists(p_path):
@@ -8785,7 +8839,7 @@ class DashboardScreen(Screen):
                 ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('ALIGN', (0, 0), (-1, -1), 'CENTER')
             ]))
-            # बाईं तरफ छात्र विवरण और दाईं तरफ टेक्स्ट के सामने फ़ोटो (SPAN के साथ)
+
             student_grid = [
                 [Paragraph("<b>STUDENT'S FULL NAME</b>", cell_bold), Paragraph(st_name.upper(), cell_bold), photo_box_tbl],
                 [Paragraph("<b>FATHER'S NAME / GUARDIAN</b>", cell_bold), Paragraph(self.tc_fields["FATHER'S NAME"].text.strip().upper(), cell_norm), ""],
@@ -8793,7 +8847,7 @@ class DashboardScreen(Screen):
                 [Paragraph("<b>DATE OF BIRTH (IN NUMBERS)</b>", cell_bold), Paragraph(self.tc_fields["DATE OF BIRTH (IN NUMBERS)"].text.strip(), cell_bold), ""],
                 [Paragraph("<b>DATE OF BIRTH (IN WORDS)</b>", cell_bold), Paragraph(self.tc_fields["DATE OF BIRTH (IN WORDS)"].text.strip().upper(), cell_norm), ""],
                 [Paragraph("<b>CATEGORY / CASTE</b>", cell_bold), Paragraph(self.tc_fields["CASTE"].text.strip(), cell_norm), ""],
-                [Paragraph("<b>RELIGION</b>", cell_bold), Paragraph(self.tc_fields["RELION"].text.strip(), cell_norm), ""],
+                [Paragraph("<b>RELIGION</b>", cell_bold), Paragraph(self.tc_fields["RELIGION"].text.strip(), cell_norm), ""],
                 [Paragraph("<b>AADHAR NUMBER (STUDENT)</b>", cell_bold), Paragraph(self.tc_fields["AADHAR NUMBER"].text.strip(), cell_norm), ""],
                 [Paragraph("<b>PERMANENT ADDRESS</b>", cell_bold), Paragraph(self.tc_fields["ADDRESS"].text.strip(), cell_norm), ""],
                 [Paragraph("<b>PLACE OF BIRTH</b>", cell_bold), Paragraph(self.tc_fields["PLACE"].text.strip(), cell_norm), ""],
@@ -8815,7 +8869,6 @@ class DashboardScreen(Screen):
             story.append(t_student)
             story.append(Spacer(1, 4))
 
-            # --- SECTION 3: ACADEMIC DETAIL STRIP ---
             s3_data = [[Paragraph("<b>ACADEMIC DETAIL</b>", strip_style)]]
             t_s3 = Table(s3_data, colWidths=[565], rowHeights=[20])
             t_s3.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), STRIP_GREY), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
@@ -8912,6 +8965,8 @@ class DashboardScreen(Screen):
                 for _, r_raw in df_up.iterrows():
                     r_map = {str(k).strip().upper(): ('' if str(v).strip().lower() in ['nan', 'none'] else str(v).strip()) for k, v in dict(r_raw).items()}
                     row_out = {col: r_map.get(col, '') for col in self.tc_fields_list}
+                    if not row_out['RELIGION'] and r_map.get('RELION'):
+                        row_out['RELIGION'] = r_map['RELION']
                     if not row_out['ADMISSION NUMBER (SR NO)'] and r_map.get('SR NO'):
                         row_out['ADMISSION NUMBER (SR NO)'] = r_map['SR NO']
                     if not row_out["STUDENT'S NAME"] and r_map.get('NAME'):
@@ -10327,11 +10382,11 @@ class DashboardScreen(Screen):
                 method='POST'
             )
             try:
-                with urllib.request.urlopen(req, context=ctx, timeout=25) as resp:
+                with urllib.request.urlopen(req, context=ctx, timeout=90) as resp:
                     return json.loads(resp.read().decode('utf-8'))
             except urllib.error.HTTPError as he:
                 if he.code in (301, 302, 303, 307, 308) and he.headers.get('Location'):
-                    with urllib.request.urlopen(he.headers.get('Location'), context=ctx, timeout=25) as r2:
+                    with urllib.request.urlopen(he.headers.get('Location'), context=ctx, timeout=90) as r2:
                         return json.loads(r2.read().decode('utf-8'))
                 raise
 
@@ -10352,27 +10407,49 @@ class DashboardScreen(Screen):
             def _bg_upload():
                 try:
                     import base64
-                    files_payload = {}
+                    # बैच 1: सभी Excel (.xlsx) डेटाबेस फ़ाइलें एक साथ अपलोड करें
+                    excel_payload = {}
                     for f in db_files:
                         if os.path.exists(f):
                             with open(f, 'rb') as fp:
-                                files_payload[f] = base64.b64encode(fp.read()).decode('utf-8')
-                    # सभी फ़ोटो फ़ोल्डर्स की फ़ोटो (<30KB) भी शामिल करें
+                                excel_payload[f] = base64.b64encode(fp.read()).decode('utf-8')
+
+                    total_uploaded = 0
+                    if excel_payload:
+                        Clock.schedule_once(lambda dt: setattr(btn_push, 'text', f'UPLOADING DATABASES ({len(excel_payload)})...'), 0)
+                        _send_post_follow_redirect(url, {'action': 'upload', 'files': excel_payload})
+                        total_uploaded += len(excel_payload)
+
+                    # बैच 2: सभी फ़ोटो को 10-10 के छोटे बैच में अपलोड करें ताकि टाइम-आउट न हो
+                    photo_items = []
                     photo_dirs = ['Photos', 'Staff_Photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
                     for p_dir in photo_dirs:
                         if os.path.exists(p_dir):
                             for img_fn in os.listdir(p_dir):
                                 full_p = os.path.join(p_dir, img_fn)
                                 if os.path.isfile(full_p):
-                                    with open(full_p, 'rb') as fp:
-                                        files_payload[f"{p_dir}/{img_fn}"] = base64.b64encode(fp.read()).decode('utf-8')
-                    _send_post_follow_redirect(url, {'action': 'upload', 'files': files_payload})
+                                    photo_items.append((f"{p_dir}/{img_fn}", full_p))
+
+                    batch_size = 10
+                    for idx_b in range(0, len(photo_items), batch_size):
+                        chunk = photo_items[idx_b:idx_b + batch_size]
+                        chunk_payload = {}
+                        for key_name, f_path in chunk:
+                            with open(f_path, 'rb') as fp:
+                                chunk_payload[key_name] = base64.b64encode(fp.read()).decode('utf-8')
+
+                        done_so_far = min(idx_b + batch_size, len(photo_items))
+                        Clock.schedule_once(lambda dt, d=done_so_far, t=len(photo_items): setattr(btn_push, 'text', f'UPLOADING PHOTOS ({d}/{t})...'), 0)
+                        _send_post_follow_redirect(url, {'action': 'upload', 'files': chunk_payload})
+                        total_uploaded += len(chunk_payload)
+
                     def _ok_ui(dt):
-                        self.sync_all_to_public_download_folder(silent=True)
+                        if hasattr(self, 'sync_all_to_public_download_folder'):
+                            self.sync_all_to_public_download_folder(silent=True)
                         btn_push.text = '1. UPLOAD / BACKUP DATA TO GOOGLE DRIVE'
                         btn_push.disabled = False
                         pop.dismiss()
-                        self.popup('Drive Backup Complete', f"{len(files_payload)} Database & Photo files uploaded to Google Drive & Saved in Download Folder!")
+                        self.popup('Drive Backup Complete', f"✅ {total_uploaded} Database & Photo files uploaded to Google Drive & Saved in Download Folder!")
                     Clock.schedule_once(_ok_ui, 0)
                 except Exception as ex:
                     err_txt = str(ex)
@@ -10381,7 +10458,6 @@ class DashboardScreen(Screen):
                         btn_push.disabled = False
                         self.popup('Sync Error', f'Drive Upload Failed: {err_txt}')
                     Clock.schedule_once(_err_ui, 0)
-
 
             import threading
             threading.Thread(target=_bg_upload, daemon=True).start()
@@ -10418,11 +10494,12 @@ class DashboardScreen(Screen):
                     def _ok_dl(dt):
                         if hasattr(self, '_excel_ram_cache'):
                             self._excel_ram_cache = {}
-                        self.sync_all_to_public_download_folder(silent=True)
+                        if hasattr(self, 'sync_all_to_public_download_folder'):
+                            self.sync_all_to_public_download_folder(silent=True)
                         btn_pull.text = '2. DOWNLOAD / SYNC DATA FROM GOOGLE DRIVE'
                         btn_pull.disabled = False
                         pop.dismiss()
-                        self.popup('Drive Sync Complete', f"{len(files_map)} Database files synced from Google Drive & Saved in Download Folder!")
+                        self.popup('Drive Sync Complete', f"✅ {len(files_map)} Database & Photo files synced from Google Drive & Saved in Download Folder!")
                     Clock.schedule_once(_ok_dl, 0)
                 except Exception as ex:
                     err_txt = str(ex)
