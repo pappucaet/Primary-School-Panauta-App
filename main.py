@@ -751,12 +751,16 @@ except ImportError:
     pd = SimplePandas()
 
 PHOTO_DIR = 'student_photos'
-if not os.path.exists(PHOTO_DIR):
-    os.makedirs(PHOTO_DIR)
+os.makedirs(PHOTO_DIR, exist_ok=True)
 
 STAFF_PHOTO_DIR = 'staff_photos'
-if not os.path.exists(STAFF_PHOTO_DIR):
-    os.makedirs(STAFF_PHOTO_DIR)
+os.makedirs(STAFF_PHOTO_DIR, exist_ok=True)
+
+COOK_PHOTO_DIR = 'Cook_Photos'
+os.makedirs(COOK_PHOTO_DIR, exist_ok=True)
+
+SMC_PHOTO_DIR = 'SMC_Photos'
+os.makedirs(SMC_PHOTO_DIR, exist_ok=True)
 try:
     import openpyxl
 except ImportError:
@@ -3303,7 +3307,6 @@ class DashboardScreen(Screen):
             target_root = '/storage/emulated/0/Download/Primary_School_Panauta'
 
         try:
-            # Android पर All Files Access परमिशन चेक करना
             if kivy_platform == 'android':
                 try:
                     from jnius import autoclass
@@ -3333,18 +3336,29 @@ class DashboardScreen(Screen):
                     shutil.copy2(src_f, dst_f)
                     copied_count += 1
 
-            # 2. सभी फ़ोटो फ़ोल्डर्स कॉपी करें
-            photo_folders = ['Photos', 'Staff_Photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
-            for folder_name in photo_folders:
-                src_dir = os.path.join(os.getcwd(), folder_name)
-                if os.path.exists(src_dir) and os.path.isdir(src_dir):
-                    dst_dir = os.path.join(target_root, folder_name)
-                    os.makedirs(dst_dir, exist_ok=True)
-                    for img_file in os.listdir(src_dir):
-                        s_img = os.path.join(src_dir, img_file)
-                        if os.path.isfile(s_img):
-                            shutil.copy2(s_img, os.path.join(dst_dir, img_file))
-                            copied_count += 1
+            # 2. सभी फ़ोटो फ़ोल्डर्स (Small & Capital दोनों नामों से) पब्लिक फ़ोल्डर में बनाएं और कॉपी करें
+            folder_mappings = {
+                'Photos': ['Photos', 'photos', 'Student_Photos'],
+                'Staff_Photos': ['Staff_Photos', 'staff_photos'],
+                'SMC_Photos': ['SMC_Photos', 'smc_photos'],
+                'Cook_Photos': ['Cook_Photos', 'cook_photos'],
+                'User_Photos': ['User_Photos', 'user_photos'],
+                'School_Photo_Gallery': ['School_Photo_Gallery', 'school_photo_gallery'],
+                'Bulletin_Uploads': ['Bulletin_Uploads', 'bulletin_uploads']
+            }
+
+            for public_folder_name, possible_local_names in folder_mappings.items():
+                dst_dir = os.path.join(target_root, public_folder_name)
+                os.makedirs(dst_dir, exist_ok=True)
+
+                for local_name in possible_local_names:
+                    src_dir = os.path.join(os.getcwd(), local_name)
+                    if os.path.exists(src_dir) and os.path.isdir(src_dir):
+                        for img_file in os.listdir(src_dir):
+                            s_img = os.path.join(src_dir, img_file)
+                            if os.path.isfile(s_img):
+                                shutil.copy2(s_img, os.path.join(dst_dir, img_file))
+                                copied_count += 1
 
             # 3. Android File Manager को तुरंत रिफ्रेश करें
             if kivy_platform == 'android':
@@ -3357,7 +3371,7 @@ class DashboardScreen(Screen):
                     pass
 
             if not silent:
-                self.popup('Folder Sync Complete', f"✅ {copied_count} Files & Photos Saved!\n\nLocation:\nInternal Storage > Download > Primary_School_Panauta")
+                self.popup('Folder Sync Complete', f"✅ {copied_count} Files & Photos Saved!\n\nAll Folders Ready in:\nDownload > Primary_School_Panauta")
         except Exception as e:
             if not silent:
                 self.popup('Folder Error', f"File Manager me save nahi ho paya:\n{str(e)}")
@@ -3383,7 +3397,7 @@ class DashboardScreen(Screen):
                     restored_count += 1
 
             # 2. सभी फ़ोटो फ़ोल्डर्स वापस ऐप में लाएं
-            photo_folders = ['Photos', 'Staff_Photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
+            photo_folders = ['student_photos', 'staff_photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
             for folder_name in photo_folders:
                 src_p_dir = os.path.join(backup_dir, folder_name)
                 if os.path.exists(src_p_dir) and os.path.isdir(src_p_dir):
@@ -11030,7 +11044,7 @@ class DashboardScreen(Screen):
 
                     # बैच 2: सभी फ़ोटो को 10-10 के छोटे बैच में अपलोड करें ताकि टाइम-आउट न हो
                     photo_items = []
-                    photo_dirs = ['Photos', 'Staff_Photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
+                    photo_dirs = ['student_photos', 'staff_photos', 'Photos', 'Staff_Photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
                     for p_dir in photo_dirs:
                         if os.path.exists(p_dir):
                             for img_fn in os.listdir(p_dir):
