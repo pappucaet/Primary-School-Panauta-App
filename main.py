@@ -10806,14 +10806,58 @@ class DashboardScreen(Screen):
         GALLERY_DB = 'Photo_Gallery_Database.xlsx'
         os.makedirs(GALLERY_DIR, exist_ok=True)
 
-        hdr = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(46) if is_mob else 44, spacing=dp(8), padding=dp(4))
-        hdr.add_widget(Label(text='SCHOOL PHOTO GALLERY (<30KB)', font_size=sp(14) if is_mob else 20, bold=True, color=(0.02, 0.35, 0.2, 1)))
-        btn_cam = Button(text='CAMERA', size_hint_x=None, width=dp(82), background_color=(0.05, 0.45, 0.7, 1), bold=True, font_size=sp(12))
-        btn_gal = Button(text='BROWSE GALLERY', size_hint_x=None, width=dp(135), background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(11.5))
-        hdr.add_widget(btn_cam); hdr.add_widget(btn_gal)
+        # 1. साफ़ बैकग्राउंड लॉक करें ताकि स्क्रीन काली न हो
+        with self.content_area.canvas.before:
+            Color(0.95, 0.96, 0.98, 1)
+            self.gal_main_bg = Rectangle(size=self.content_area.size, pos=self.content_area.pos)
+        self.content_area.bind(
+            size=lambda ins, val: setattr(self.gal_main_bg, 'size', ins.size),
+            pos=lambda ins, val: setattr(self.gal_main_bg, 'pos', ins.pos)
+        )
+
+        # 2. हेडर बार (background_normal='' के साथ ताकि बटन्स कभी काले न पड़ें)
+        hdr = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 46, spacing=dp(8), padding=dp(6))
+        with hdr.canvas.before:
+            Color(0.88, 0.93, 0.98, 1)
+            hdr.bg_rect = Rectangle(size=hdr.size, pos=hdr.pos)
+        hdr.bind(
+            size=lambda ins, val: setattr(hdr.bg_rect, 'size', ins.size),
+            pos=lambda ins, val: setattr(hdr.bg_rect, 'pos', ins.pos)
+        )
+
+        lbl_gal_title = Label(
+            text='SCHOOL PHOTO GALLERY',
+            font_size=sp(14) if is_mob else 18,
+            bold=True,
+            color=(0.05, 0.25, 0.45, 1),
+            halign='left',
+            valign='middle'
+        )
+        lbl_gal_title.bind(size=lbl_gal_title.setter('text_size'))
+        hdr.add_widget(lbl_gal_title)
+
+        btn_cam = Button(
+            text='CAMERA',
+            size_hint_x=None,
+            width=dp(82),
+            background_normal='',
+            background_color=(0.05, 0.45, 0.7, 1),
+            bold=True,
+            font_size=sp(12)
+        )
+        btn_gal = Button(
+            text='BROWSE GALLERY',
+            size_hint_x=None,
+            width=dp(135),
+            background_normal='',
+            background_color=(0.05, 0.55, 0.25, 1),
+            bold=True,
+            font_size=sp(11.5)
+        )
+        hdr.add_widget(btn_cam)
+        hdr.add_widget(btn_gal)
         self.content_area.add_widget(hdr)
 
-        # एक या एक से अधिक फ़ोटो को एक ही इवेंट टाइटल में सेव करने का इंजन
         def _save_multiple_gallery_photos(src_list):
             if not src_list:
                 return
@@ -10836,8 +10880,8 @@ class DashboardScreen(Screen):
             pl.add_widget(cap_in)
 
             b_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(42))
-            btn_ok = Button(text=f'SAVE ALL ({len(valid_srcs)})', background_color=(0.05, 0.55, 0.25, 1), bold=True)
-            btn_cn = Button(text='CANCEL', background_color=(0.75, 0.15, 0.15, 1), bold=True)
+            btn_ok = Button(text=f'SAVE ALL ({len(valid_srcs)})', background_normal='', background_color=(0.05, 0.55, 0.25, 1), bold=True)
+            btn_cn = Button(text='CANCEL', background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True)
             b_row.add_widget(btn_ok); b_row.add_widget(btn_cn)
             pl.add_widget(b_row)
 
@@ -10875,7 +10919,6 @@ class DashboardScreen(Screen):
 
             btn_ok.bind(on_press=_commit_gal)
             pop.open()
-
         def _cam_gal(x):
             import random
             tmp_p = os.path.abspath(os.path.join(GALLERY_DIR, f"tmp_{random.randint(1000,9999)}.jpg"))
@@ -10896,30 +10939,46 @@ class DashboardScreen(Screen):
         sc = ScrollView(do_scroll_x=False, do_scroll_y=True)
         grid = GridLayout(cols=2 if is_mob else 4, spacing=dp(10), padding=dp(8), size_hint_y=None)
         grid.bind(minimum_height=grid.setter('height'))
+        sc.add_widget(grid)
+        self.content_area.add_widget(sc)
 
-        from kivy.uix.behaviors import ButtonBehavior
-        class GalImg(ButtonBehavior, Image): pass
-
-        def _zoom_gal_img(p, t):
-            box = BoxLayout(orientation='vertical', padding=10, spacing=10)
-            box.add_widget(Image(source=p, allow_stretch=True, keep_ratio=True, size_hint=(1, 0.88)))
-            bc = Button(text='CLOSE', size_hint=(1, 0.12), background_color=(0.75, 0.15, 0.15, 1), bold=True)
-            box.add_widget(bc)
-            pp = Popup(title=t, content=box, size_hint=(0.94, 0.82) if is_mob else (0.8, 0.82))
-            bc.bind(on_press=pp.dismiss); pp.open()
-
-        items = []
-        if os.path.exists(GALLERY_DB):
+        # 3. फ़ोटो कार्ड्स को 0.08 सेकंड बाद लोड करें ताकि GPU टेक्सचर और हेडर बटन्स काले न पड़ें
+        def _populate_gallery_cards(dt):
+            if self.current_view != 'photo_gallery':
+                return
             try:
-                df_g = pd.read_excel(GALLERY_DB, dtype=str)
-                items = [dict(r) for _, r in df_g.iterrows()]
+                from kivy.cache import Cache
+                Cache.remove('kv.image')
+                Cache.remove('kv.texture')
             except Exception:
                 pass
 
-        if not items:
-            grid.add_widget(Label(text='No photos uploaded yet. Tap CAMERA or + MULTI PHOTOS above.', color=(0.2, 0.2, 0.2, 1), size_hint_y=None, height=dp(60)))
-        else:
-            for it in reversed(items):
+            from kivy.uix.behaviors import ButtonBehavior
+            class GalImg(ButtonBehavior, Image):
+                pass
+
+            def _zoom_gal_img(p, t):
+                box = BoxLayout(orientation='vertical', padding=10, spacing=10)
+                box.add_widget(Image(source=p, allow_stretch=True, keep_ratio=True, size_hint=(1, 0.88)))
+                bc = Button(text='CLOSE', size_hint=(1, 0.12), background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True)
+                box.add_widget(bc)
+                pp = Popup(title=t, content=box, size_hint=(0.94, 0.82) if is_mob else (0.8, 0.82))
+                bc.bind(on_press=pp.dismiss)
+                pp.open()
+
+            items = []
+            if os.path.exists(GALLERY_DB):
+                try:
+                    df_g = pd.read_excel(GALLERY_DB, dtype=str)
+                    items = [dict(r) for _, r in df_g.iterrows()]
+                except Exception:
+                    pass
+
+            if not items:
+                grid.add_widget(Label(text='No photos uploaded yet. Tap CAMERA or BROWSE GALLERY above.', color=(0.2, 0.2, 0.2, 1), size_hint_y=None, height=dp(60)))
+                return
+
+            for it in list(reversed(items))[:30]:
                 p_img = str(it.get('Path', '')).strip()
                 t_img = str(it.get('Title', 'PHOTO')).strip()
                 d_img = str(it.get('Date', '')).strip()
@@ -10929,7 +10988,7 @@ class DashboardScreen(Screen):
                         Color(1, 1, 1, 1)
                         card.bg = Rectangle(size=card.size, pos=card.pos)
                     card.bind(size=lambda ins, val: setattr(ins.bg, 'size', ins.size), pos=lambda ins, val: setattr(ins.bg, 'pos', ins.pos))
-                    im = GalImg(source=p_img, allow_stretch=True, keep_ratio=False, size_hint=(1, 0.76))
+                    im = GalImg(source=p_img, allow_stretch=True, keep_ratio=False, size_hint=(1, 0.76), nocache=True)
                     im.bind(on_release=lambda x, fp=p_img, ft=t_img: _zoom_gal_img(fp, ft))
                     card.add_widget(im)
                     lbl_t = Label(text=f"{t_img}\n({d_img})", color=(0, 0.2, 0.4, 1), font_size=sp(11), bold=True, halign='center', size_hint=(1, 0.24))
@@ -10937,8 +10996,7 @@ class DashboardScreen(Screen):
                     card.add_widget(lbl_t)
                     grid.add_widget(card)
 
-        sc.add_widget(grid)
-        self.content_area.add_widget(sc)
+        Clock.schedule_once(_populate_gallery_cards, 0.08)
 
     def open_google_drive_sync_popup(self):
         is_mob = (kivy_platform != 'win')
