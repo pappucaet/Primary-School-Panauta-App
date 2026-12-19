@@ -6206,32 +6206,56 @@ class DashboardScreen(Screen):
             msg = f'Staff Profile (ID: {ehrms_id_val}) Updated Successfully!' if updated_flag else 'New Staff Profile Registered Successfully!'
             self.popup('System Message', msg)
             self.reset_staff_fields_action(None)
+            self.refresh_staff_list_grid()
             return
 
         except Exception as e: 
             self.popup('Error', f"Saving Staff System Failed: {str(e)}")
     
-    # 📊 [LIVE STAFF LIST GRID - SMC STYLE WITH 15mm x 20mm PHOTO]
+    def _find_staff_photo_path(self, ehrms_id_str, saved_photo_path="", teacher_name=""):
+        clean_id = str(ehrms_id_str).replace('.0', '').strip()
+        no_zero_id = clean_id.lstrip('0') or '0' if clean_id else ''
+        clean_nm = ''.join(c for c in str(teacher_name).strip().replace(' ', '_') if c.isalnum() or c == '_')
+
+        if saved_photo_path and 'resolve_local_photo_path' in globals():
+            res = resolve_local_photo_path(saved_photo_path, 'staff_photos')
+            if res and os.path.exists(res):
+                return res
+
+        if saved_photo_path and os.path.exists(str(saved_photo_path).strip()):
+            return os.path.abspath(str(saved_photo_path).strip())
+
+        candidate_names = [x for x in dict.fromkeys([clean_id, no_zero_id, f"Staff_{clean_nm}" if clean_nm else ""]) if x]
+        for folder in [STAFF_PHOTO_DIR, 'staff_photos', 'Staff_Photos', os.getcwd()]:
+            if not os.path.exists(folder):
+                continue
+            for c_name in candidate_names:
+                for ext in ['.jpg', '.jpeg', '.png', '.bmp', '.JPG', '.JPEG', '.PNG']:
+                    p_try = os.path.join(folder, f"{c_name}{ext}")
+                    if os.path.exists(p_try):
+                        return os.path.abspath(p_try)
+        return ""
+
+    # 📊 [LIVE STAFF LIST GRID - SMC STYLE WITH PHOTO LOCK]
     def refresh_staff_list_grid(self):
         if not hasattr(self, 'staff_list_box'):
             return
         self.staff_list_box.clear_widgets()
         stf_file = 'Staff_Database.xlsx'
         is_mob = (kivy_platform != 'win')
-        import os
-        from kivy.graphics import Color, Rectangle
-        from kivy.uix.scrollview import ScrollView
-        from kivy.uix.gridlayout import GridLayout
-        from kivy.uix.boxlayout import BoxLayout
-        from kivy.uix.label import Label
-        from kivy.uix.button import Button
-        from kivy.uix.image import Image
+
+        try:
+            from kivy.cache import Cache
+            Cache.remove('kv.image')
+            Cache.remove('kv.texture')
+        except Exception:
+            pass
 
         table_scroll = ScrollView(size_hint=(1, 1), do_scroll_x=True, do_scroll_y=True)
         grid_table = GridLayout(cols=8, spacing=(1, 1), size_hint_x=None, size_hint_y=None, padding=2)
         grid_table.bind(minimum_height=grid_table.setter('height'))
 
-        col_w = [dp(48), dp(95), dp(155), dp(135), dp(145), dp(105), dp(72), dp(60)] if is_mob else [45, 90, 155, 130, 145, 105, 72, 58]
+        col_w = [dp(48), dp(95), dp(155), dp(135), dp(145), dp(105), dp(72), dp(60)] if is_mob else [55, 110, 200, 165, 200, 140, 95, 80]
         grid_table.width = sum(col_w)
         for i, w_slot in enumerate(col_w):
             grid_table.cols_minimum[i] = w_slot
@@ -6261,24 +6285,16 @@ class DashboardScreen(Screen):
                     self.staff_fields[f].text = '' if v.lower() in ['nan', 'none'] else v
 
             e_id = str(row_d.get('EHRMS ID', '')).replace('.0', '').strip()
-            p_found = ""
-            for folder in [STAFF_PHOTO_DIR, 'staff_photos']:
-                for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
-                    p_try = os.path.join(folder, f"{e_id}{ext}")
-                    if os.path.exists(p_try):
-                        p_found = p_try; break
-                if p_found: break
-
-            if not p_found:
-                old_p = str(row_d.get('PHOTO_PATH', '')).strip()
-                if old_p and os.path.exists(old_p):
-                    p_found = old_p
+            t_nm = str(row_d.get("TEACHER'S NAME", '')).strip()
+            p_found = self._find_staff_photo_path(e_id, row_d.get('PHOTO_PATH', ''), t_nm)
 
             if p_found:
+                self.selected_staff_photo_path = p_found
                 self.staff_photo.source = p_found
                 self.staff_photo.reload()
                 self.staff_photo_path.text = os.path.basename(p_found)
             else:
+                self.selected_staff_photo_path = None
                 self.staff_photo.source = ''
                 self.staff_photo_path.text = ''
 
@@ -6286,8 +6302,10 @@ class DashboardScreen(Screen):
             btn = Button(
                 text=txt, color=(0, 0, 0, 1), bold=is_bold, font_size=sp(12) if is_mob else 11.5,
                 size_hint_x=None, width=col_w[col_idx], size_hint_y=None, height=dp(84) if is_mob else 76,
-                background_normal='', background_down=''
+                background_normal='', background_down='',
+                halign='center' if col_idx == 0 else 'left', valign='middle'
             )
+            btn.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - 14, ins.height)))
             with btn.canvas.before:
                 Color(*bg_c)
                 btn.rect = Rectangle(size=btn.size, pos=btn.pos)
@@ -6331,18 +6349,12 @@ class DashboardScreen(Screen):
                         photo_cell.rect = Rectangle(size=photo_cell.size, pos=photo_cell.pos)
                     photo_cell.bind(size=lambda ins, val: setattr(photo_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(photo_cell.rect, 'pos', ins.pos))
 
-                    p_pth = ""
-                    for folder in [STAFF_PHOTO_DIR, 'staff_photos']:
-                        for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
-                            p_try = os.path.join(folder, f"{ehrms_v}{ext}")
-                            if os.path.exists(p_try):
-                                p_pth = p_try; break
-                        if p_pth: break
-                    if not p_pth and os.path.exists(r_dict.get('PHOTO_PATH', '')):
-                        p_pth = r_dict.get('PHOTO_PATH', '')
+                    p_pth = self._find_staff_photo_path(ehrms_v, r_dict.get('PHOTO_PATH', ''), r_dict.get("TEACHER'S NAME", ''))
 
                     if p_pth:
-                        photo_cell.add_widget(Image(source=p_pth, allow_stretch=True, keep_ratio=False))
+                        im_w = Image(source=p_pth, allow_stretch=True, keep_ratio=False, nocache=True)
+                        im_w.reload()
+                        photo_cell.add_widget(im_w)
                     else:
                         photo_cell.add_widget(Label(text='No Pic', color=(0.4, 0.4, 0.4, 1), font_size=sp(10) if is_mob else 10))
                     grid_table.add_widget(photo_cell)
@@ -6357,8 +6369,8 @@ class DashboardScreen(Screen):
                     btn_del.bind(on_press=lambda inst, eid=ehrms_v: _delete_staff_row(eid))
                     btn_cell.add_widget(btn_del)
                     grid_table.add_widget(btn_cell)
-            except Exception:
-                pass
+            except Exception as stf_err:
+                print("Staff Grid Load Error:", str(stf_err))
 
         table_scroll.add_widget(grid_table)
         self.staff_list_box.add_widget(table_scroll)
@@ -9950,17 +9962,16 @@ class DashboardScreen(Screen):
                     if not nm or nm.lower() in ['nan', 'none']:
                         continue
                     eid = str(row.get('EHRMS ID', '')).split('.')[0].strip()
-                    p_pth = ""
-                    for f_dir in [STAFF_PHOTO_DIR, 'staff_photos', 'Staff_Photos']:
-                        for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
-                            cand = os.path.join(f_dir, f"{eid}{ext}")
-                            if os.path.exists(cand):
-                                p_pth = cand; break
-                        if p_pth: break
-                    if not p_pth and 'resolve_local_photo_path' in globals():
-                        p_pth = resolve_local_photo_path(row.get('PHOTO_PATH', ''), 'staff_photos')
-                    elif not p_pth and os.path.exists(str(row.get('PHOTO_PATH', '')).strip()):
-                        p_pth = str(row.get('PHOTO_PATH', '')).strip()
+                    p_pth = self._find_staff_photo_path(eid, row.get('PHOTO_PATH', ''), nm) if hasattr(self, '_find_staff_photo_path') else ""
+
+                    # आधार के पहले 8 अंक XXXX-XXXX और अंतिम 4 अंक दिखाने का लॉजिक
+                    raw_adh = str(row.get('AADHAR NUMBER', '')).split('.')[0].strip()
+                    digits_adh = ''.join(filter(str.isdigit, raw_adh))
+                    masked_adh = f"XXXX-XXXX-{digits_adh[-4:]}" if len(digits_adh) >= 4 else '---'
+
+                    join_dt = str(row.get('CURRENT SCHOOL JOINING DATE', '---')).strip()
+                    if join_dt.lower() in ['', 'nan', 'none']:
+                        join_dt = '---'
 
                     records.append({
                         'photo': p_pth,
@@ -9969,9 +9980,9 @@ class DashboardScreen(Screen):
                             ("Name:", nm.upper()[:24]),
                             ("Post:", str(row.get('DESIGNATION', 'TEACHER')).strip().upper()[:24]),
                             ("EHRMS:", f"{eid}   |   DOB: {str(row.get('DATE OF BIRTH', '---')).strip()}"),
+                            ("Joining:", join_dt),
                             ("F/H Name:", str(row.get("FATHER/HUSBAND'S NAME", '---')).strip().upper()[:22]),
-                            ("Mobile:", str(row.get('MOBILE NUMBER', '---')).split('.')[0].strip()),
-                            ("Aadhaar:", str(row.get('AADHAR NUMBER', '---')).split('.')[0].strip()),
+                            ("Mobile:", f"{str(row.get('MOBILE NUMBER', '---')).split('.')[0].strip()}  |  UID: {masked_adh}"),
                             ("Address:", str(row.get('ADDRESS', '---')).strip().upper()[:25])
                         ]
                     })
@@ -9998,6 +10009,12 @@ class DashboardScreen(Screen):
                     sno_v = str(row.get('S.No.', '')).split('.')[0].strip()
                     ch_nm = str(row.get("Parent's Child Name", '---')).strip().upper()[:14]
                     ch_cl = str(row.get("Parent's Child Class", '')).strip()
+
+                    # आधार मास्किंग (XXXX-XXXX-1234)
+                    raw_adh = str(row.get('Aadhaar No', '')).split('.')[0].strip()
+                    digits_adh = ''.join(filter(str.isdigit, raw_adh))
+                    masked_adh = f"XXXX-XXXX-{digits_adh[-4:]}" if len(digits_adh) >= 4 else '---'
+
                     records.append({
                         'photo': p_pth,
                         'valid': sess_str,
@@ -10008,7 +10025,7 @@ class DashboardScreen(Screen):
                             ("F/H Name:", str(row.get("Father's / Husband's Name", '---')).strip().upper()[:22]),
                             ("Child:", f"{ch_nm} ({ch_cl})"),
                             ("Mobile:", str(row.get('Mobile No', '---')).split('.')[0].strip()),
-                            ("Aadhaar:", str(row.get('Aadhaar No', '---')).split('.')[0].strip())
+                            ("Aadhaar:", masked_adh)
                         ]
                     })
 
@@ -10031,6 +10048,12 @@ class DashboardScreen(Screen):
                         continue
                     raw_p = str(row.get('Photo Path', '')).strip()
                     p_pth = resolve_local_photo_path(raw_p, 'Cook_Photos') if 'resolve_local_photo_path' in globals() else (raw_p if os.path.exists(raw_p) else '')
+
+                    # आधार मास्किंग (XXXX-XXXX-1234)
+                    raw_adh = str(row.get('Aadhar No', '')).split('.')[0].strip()
+                    digits_adh = ''.join(filter(str.isdigit, raw_adh))
+                    masked_adh = f"XXXX-XXXX-{digits_adh[-4:]}" if len(digits_adh) >= 4 else '---'
+
                     records.append({
                         'photo': p_pth,
                         'valid': sess_str,
@@ -10040,7 +10063,7 @@ class DashboardScreen(Screen):
                             ("Husband:", str(row.get("Husband's Name", '---')).strip().upper()[:23]),
                             ("D.O.B.:", f"{str(row.get('DOB', '---')).strip()}   |   Gender: {str(row.get('Gender', 'Female')).strip()}"),
                             ("Mobile:", str(row.get('Mobile No', '---')).split('.')[0].strip()),
-                            ("Aadhaar:", str(row.get('Aadhar No', '---')).split('.')[0].strip()),
+                            ("Aadhaar:", masked_adh),
                             ("Bank A/C:", str(row.get('Account No', '---')).split('.')[0].strip())
                         ]
                     })
