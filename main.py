@@ -11176,19 +11176,6 @@ class DashboardScreen(Screen):
                             self._excel_ram_cache = {}
                         if hasattr(self, 'sync_all_to_public_download_folder'):
                             self.sync_all_to_public_download_folder(silent=True)
-
-                        # डाउनलोड पूरा होते ही वर्तमान खुली हुई स्क्रीन को भी तुरंत रिफ्रेश करें
-                        if getattr(self, 'current_view', '') == 'smc_details':
-                            self.refresh_smc_members_grid()
-                        elif getattr(self, 'current_view', '') == 'cook_details':
-                            self.refresh_cook_members_grid()
-                        elif getattr(self, 'current_view', '') == 'photo_gallery':
-                            self.load_photo_gallery_view()
-                        elif getattr(self, 'current_view', '') == 'staff_registration':
-                            self.refresh_staff_list_grid()
-                        elif getattr(self, 'current_view', '') == 'welcome':
-                            self.show_welcome(force_reload=True)
-
                         btn_pull.text = '2. DOWNLOAD / SYNC DATA FROM GOOGLE DRIVE'
                         btn_pull.disabled = False
                         pop.dismiss()
