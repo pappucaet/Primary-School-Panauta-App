@@ -6009,7 +6009,10 @@ class DashboardScreen(Screen):
         self.btn_print_all_stf = CustomButton(text='🖨️ PRINT ALL STAFF', background_color=(0.85, 0.45, 0.0, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(145))
         self.btn_print_all_stf.bind(on_press=self.generate_all_staff_register_pdf)
 
-        for b_stf in [self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf, self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf, self.btn_print_stf, self.btn_print_all_stf]:
+        self.btn_id_stf = CustomButton(text='🪪 ID CARDS', background_color=(0.08, 0.42, 0.78, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(115))
+        self.btn_id_stf.bind(on_press=lambda x: self.generate_role_id_cards_pdf('staff'))
+
+        for b_stf in [self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf, self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf, self.btn_print_stf, self.btn_print_all_stf, self.btn_id_stf]:
             al.add_widget(b_stf)
 
         if is_mob:
@@ -7176,7 +7179,8 @@ class DashboardScreen(Screen):
         btn_save = Button(text='💾 SAVE SMC MEMBER' if is_mob else '💾 SAVE & ADD SMC MEMBER', background_color=(0.02, 0.45, 0.2, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(175))
         btn_clear = Button(text='🧹 CLEAR FORM' if is_mob else '🧹 CLEAR FORM FIELDS', background_color=(0.6, 0.1, 0.1, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(135))
         btn_print = Button(text='🖨️ PRINT PDF REPORT' if is_mob else '🖨️ PRINT SMC REGISTER (15 MEMBERS PDF)', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(175))
-
+        btn_id_smc = Button(text='🪪 ID CARDS', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(135))
+        
         def clear_smc_form_fields(instance=None):
             self.is_smc_update_mode = False
             self.target_smc_sno_key = ""
@@ -7260,11 +7264,12 @@ class DashboardScreen(Screen):
         btn_save.bind(on_press=save_or_update_smc_member)
         btn_clear.bind(on_press=clear_smc_form_fields)
         btn_print.bind(on_press=lambda x: self.generate_smc_report_pdf())
+        btn_id_smc.bind(on_press=lambda x: self.generate_role_id_cards_pdf('smc'))
 
         action_bar.add_widget(btn_save); smc_master_tabs_list.append(btn_save)
         action_bar.add_widget(btn_clear); smc_master_tabs_list.append(btn_clear)
         action_bar.add_widget(btn_print); smc_master_tabs_list.append(btn_print)
-
+        action_bar.add_widget(btn_id_smc); smc_master_tabs_list.append(btn_id_smc)
         if is_mob:
             act_s_scroll = ScrollView(size_hint=(1, None), height=dp(52), do_scroll_x=True, do_scroll_y=False)
             act_s_scroll.add_widget(action_bar)
@@ -7843,7 +7848,7 @@ class DashboardScreen(Screen):
         btn_save = Button(text='💾 SAVE & ADD NEW COOK' if is_mob else '💾 SAVE & ADD NEW COOK RECORD', background_color=(0.02, 0.45, 0.2, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(185))
         btn_clear = Button(text='🧹 CLEAR FORM' if is_mob else '🧹 CLEAR FORM FIELDS', background_color=(0.6, 0.1, 0.1, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(135))
         btn_print = Button(text='🖨️ PRINT PDF REPORT' if is_mob else '🖨️ PRINT STAFF-STYLE COMPREHENSIVE PDF REPORT', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(175))
-
+        btn_id_cook = Button(text='🪪 ID CARDS', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(135))
         self.is_cook_update_mode_active = False
         self.target_update_account_no_key = ""
 
@@ -7909,10 +7914,12 @@ class DashboardScreen(Screen):
         btn_save.bind(on_press=save_or_update_cook_entry_to_database)
         btn_clear.bind(on_press=clear_cook_form_fields)
         btn_print.bind(on_press=lambda x: self.generate_cook_report_pdf())
+        btn_id_cook.bind(on_press=lambda x: self.generate_role_id_cards_pdf('cook'))
 
         action_bar.add_widget(btn_save); cook_master_tabs_list.append(btn_save)
         action_bar.add_widget(btn_clear); cook_master_tabs_list.append(btn_clear)
         action_bar.add_widget(btn_print); cook_master_tabs_list.append(btn_print)
+        action_bar.add_widget(btn_id_cook); cook_master_tabs_list.append(btn_id_cook)
 
         if is_mob:
             act_c_scroll = ScrollView(size_hint=(1, None), height=dp(52), do_scroll_x=True, do_scroll_y=False)
@@ -9601,17 +9608,21 @@ class DashboardScreen(Screen):
         )
         pl.add_widget(cls_spin)
 
-        b_row = BoxLayout(spacing=dp(12), size_hint_y=None, height=dp(44) if is_mob else 38)
-        btn_gen = Button(text='PRINT PDF LIST', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(13) if is_mob else 13)
-        btn_can = Button(text='CANCEL', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(13) if is_mob else 13)
+        b_row = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44) if is_mob else 38)
+        btn_gen = Button(text='CLASS WISE LIST', background_normal='', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(11.5) if is_mob else 11.5)
+        btn_no_adh = Button(text='NO AADHAAR', background_normal='', background_color=(0.82, 0.35, 0.05, 1), bold=True, font_size=sp(11.5) if is_mob else 11.5)
+        btn_no_apr = Button(text='NO APAAR ID', background_normal='', background_color=(0.45, 0.15, 0.65, 1), bold=True, font_size=sp(11.5) if is_mob else 11.5)
+        btn_can = Button(text='CANCEL', background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(11.5) if is_mob else 11.5)
         b_row.add_widget(btn_gen)
+        b_row.add_widget(btn_no_adh)
+        b_row.add_widget(btn_no_apr)
         b_row.add_widget(btn_can)
         pl.add_widget(b_row)
 
         pop = Popup(
             title='Class-Wise Student Register Print',
             content=pl,
-            size_hint=(0.92, 0.38) if is_mob else (0.45, 0.35),
+            size_hint=(0.95, 0.40) if is_mob else (0.54, 0.36),
             auto_dismiss=False,
             background='',
             background_color=(0.14, 0.14, 0.14, 0.98)
@@ -9623,7 +9634,19 @@ class DashboardScreen(Screen):
             pop.dismiss()
             self.generate_class_wise_student_list_pdf(sel_cls)
 
+        def _start_no_aadhaar_print(x):
+            sel_cls = cls_spin.text.strip()
+            pop.dismiss()
+            self.generate_students_without_aadhaar_pdf(sel_cls)
+
+        def _start_no_apaar_print(x):
+            sel_cls = cls_spin.text.strip()
+            pop.dismiss()
+            self.generate_students_without_apaar_pdf(sel_cls)
+
         btn_gen.bind(on_press=_start_print)
+        btn_no_adh.bind(on_press=_start_no_aadhaar_print)
+        btn_no_apr.bind(on_press=_start_no_apaar_print)
         pop.open()
 
     # 🪪 [STUDENT ID CARD GENERATOR POPUP]: सिंगल छात्र या पूरी क्लास के ID कार्ड बनाना
@@ -9898,6 +9921,214 @@ class DashboardScreen(Screen):
             open_file_cross_platform(out_pdf)
         except Exception as ex:
             self.popup('ID Card Error', f"PDF Generation Failed: {str(ex)}")
+    
+    # 🪪 [UNIVERSAL ID CARD ENGINE]: STAFF, SMC MEMBERS, AUR COOK KE ID CARDS EK HI ENGINE SE
+    def generate_role_id_cards_pdf(self, role_type='staff'):
+        import os
+        from datetime import datetime
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import mm
+        from reportlab.pdfgen import canvas as pdf_canvas
+        from reportlab.lib import colors
+
+        now = datetime.today()
+        curr_yr = now.year if now.month >= 4 else (now.year - 1)
+        default_sess = f"{curr_yr}-{curr_yr+1}"
+
+        records = []
+        if role_type == 'staff':
+            db_file = 'Staff_Database.xlsx'
+            card_title = f"SCHOOL STAFF IDENTITY CARD ({default_sess})"
+            theme_col = colors.HexColor("#0F4C81")
+            footer_bg = colors.HexColor("#EBF3FA")
+            out_pdf = f"Staff_ID_Cards_{default_sess.replace('-', '_')}.pdf"
+            if os.path.exists(db_file):
+                df = pd.read_excel(db_file, dtype=str)
+                for idx, r in enumerate(df.iterrows(), start=1):
+                    row = dict(r[1])
+                    nm = str(row.get("TEACHER'S NAME", '')).strip()
+                    if not nm or nm.lower() in ['nan', 'none']:
+                        continue
+                    eid = str(row.get('EHRMS ID', '')).split('.')[0].strip()
+                    p_pth = ""
+                    for f_dir in [STAFF_PHOTO_DIR, 'staff_photos', 'Staff_Photos']:
+                        for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                            cand = os.path.join(f_dir, f"{eid}{ext}")
+                            if os.path.exists(cand):
+                                p_pth = cand; break
+                        if p_pth: break
+                    if not p_pth and 'resolve_local_photo_path' in globals():
+                        p_pth = resolve_local_photo_path(row.get('PHOTO_PATH', ''), 'staff_photos')
+                    elif not p_pth and os.path.exists(str(row.get('PHOTO_PATH', '')).strip()):
+                        p_pth = str(row.get('PHOTO_PATH', '')).strip()
+
+                    records.append({
+                        'photo': p_pth,
+                        'valid': default_sess,
+                        'lines': [
+                            ("Name:", nm.upper()[:24]),
+                            ("Post:", str(row.get('DESIGNATION', 'TEACHER')).strip().upper()[:24]),
+                            ("EHRMS:", f"{eid}   |   DOB: {str(row.get('DATE OF BIRTH', '---')).strip()}"),
+                            ("F/H Name:", str(row.get("FATHER/HUSBAND'S NAME", '---')).strip().upper()[:22]),
+                            ("Mobile:", str(row.get('MOBILE NUMBER', '---')).split('.')[0].strip()),
+                            ("Aadhaar:", str(row.get('AADHAR NUMBER', '---')).split('.')[0].strip()),
+                            ("Address:", str(row.get('ADDRESS', '---')).strip().upper()[:25])
+                        ]
+                    })
+
+        elif role_type == 'smc':
+            db_file = 'SMC_Members_Database.xlsx'
+            sess_str = self.smc_session_spinner.text.strip() if hasattr(self, 'smc_session_spinner') else '2026-2028'
+            card_title = f"SMC MEMBER IDENTITY CARD ({sess_str})"
+            theme_col = colors.HexColor("#1B4F72")
+            footer_bg = colors.HexColor("#E8F8F5")
+            out_pdf = f"SMC_ID_Cards_{sess_str.replace('-', '_')}.pdf"
+            valid_s = {sess_str, '2026-2027', '2026-2028'} if sess_str in ['2026-2027', '2026-2028'] else {sess_str}
+            if os.path.exists(db_file):
+                df = pd.read_excel(db_file, dtype=str)
+                for _, r in df.iterrows():
+                    row = dict(r)
+                    if str(row.get('Session', '')).strip() not in valid_s:
+                        continue
+                    nm = str(row.get('Member Name', '')).strip()
+                    if not nm or nm.lower() in ['nan', 'none']:
+                        continue
+                    raw_p = str(row.get('Photo Path', '')).strip()
+                    p_pth = resolve_local_photo_path(raw_p, 'SMC_Photos') if 'resolve_local_photo_path' in globals() else (raw_p if os.path.exists(raw_p) else '')
+                    sno_v = str(row.get('S.No.', '')).split('.')[0].strip()
+                    ch_nm = str(row.get("Parent's Child Name", '---')).strip().upper()[:14]
+                    ch_cl = str(row.get("Parent's Child Class", '')).strip()
+                    records.append({
+                        'photo': p_pth,
+                        'valid': sess_str,
+                        'lines': [
+                            ("Sr. No.:", f"{sno_v}   |   Type: {str(row.get('Member Type', 'Elected')).strip()}"),
+                            ("Name:", nm.upper()[:24]),
+                            ("Post:", str(row.get('Designation', 'Member')).strip().upper()[:24]),
+                            ("F/H Name:", str(row.get("Father's / Husband's Name", '---')).strip().upper()[:22]),
+                            ("Child:", f"{ch_nm} ({ch_cl})"),
+                            ("Mobile:", str(row.get('Mobile No', '---')).split('.')[0].strip()),
+                            ("Aadhaar:", str(row.get('Aadhaar No', '---')).split('.')[0].strip())
+                        ]
+                    })
+
+        elif role_type == 'cook':
+            db_file = 'Cook_Members_Database.xlsx'
+            sess_str = self.cook_session_spinner.text.strip() if hasattr(self, 'cook_session_spinner') else default_sess
+            card_title = f"MDM COOK-CUM-HELPER ID CARD ({sess_str})"
+            theme_col = colors.HexColor("#7A3E00")
+            footer_bg = colors.HexColor("#FFF8E7")
+            out_pdf = f"Cook_ID_Cards_{sess_str.replace('-', '_')}.pdf"
+            valid_c = {sess_str, '2026-2027', '2026-2028'} if sess_str in ['2026-2027', '2026-2028'] else {sess_str}
+            if os.path.exists(db_file):
+                df = pd.read_excel(db_file, dtype=str)
+                for idx, (_, r) in enumerate(df.iterrows(), start=1):
+                    row = dict(r)
+                    if str(row.get('Session', '')).strip() not in valid_c:
+                        continue
+                    nm = str(row.get('Cook Name', '')).strip()
+                    if not nm or nm.lower() in ['nan', 'none']:
+                        continue
+                    raw_p = str(row.get('Photo Path', '')).strip()
+                    p_pth = resolve_local_photo_path(raw_p, 'Cook_Photos') if 'resolve_local_photo_path' in globals() else (raw_p if os.path.exists(raw_p) else '')
+                    records.append({
+                        'photo': p_pth,
+                        'valid': sess_str,
+                        'lines': [
+                            ("S.No.:", f"{idx}   |   Post: MDM COOK-CUM-HELPER"),
+                            ("Name:", nm.upper()[:24]),
+                            ("Husband:", str(row.get("Husband's Name", '---')).strip().upper()[:23]),
+                            ("D.O.B.:", f"{str(row.get('DOB', '---')).strip()}   |   Gender: {str(row.get('Gender', 'Female')).strip()}"),
+                            ("Mobile:", str(row.get('Mobile No', '---')).split('.')[0].strip()),
+                            ("Aadhaar:", str(row.get('Aadhar No', '---')).split('.')[0].strip()),
+                            ("Bank A/C:", str(row.get('Account No', '---')).split('.')[0].strip())
+                        ]
+                    })
+
+        if not records:
+            self.popup('No Records', f'No {role_type.upper()} records found to generate ID Cards!')
+            return
+
+        try:
+            c = pdf_canvas.Canvas(out_pdf, pagesize=A4)
+            page_w, page_h = A4
+            card_w, card_h = 88 * mm, 56 * mm
+            margin_x, margin_top = 13 * mm, 15 * mm
+            gap_x, gap_y = 8 * mm, 8 * mm
+
+            basic_logo = get_exe_safe_path('basic.png')
+            school_logo = get_exe_safe_path('logo.png')
+
+            for idx, rec in enumerate(records):
+                if idx > 0 and idx % 8 == 0:
+                    c.showPage()
+
+                pos = idx % 8
+                x0 = margin_x + (pos % 2) * (card_w + gap_x)
+                y0 = page_h - margin_top - ((pos // 2) + 1) * card_h - (pos // 2) * gap_y
+
+                c.saveState()
+                c.setDash(2, 2); c.setStrokeColor(colors.grey); c.setLineWidth(0.5)
+                c.rect(x0 - 2, y0 - 2, card_w + 4, card_h + 4)
+                c.setDash()
+
+                c.setFillColor(colors.white); c.setStrokeColor(theme_col); c.setLineWidth(1.2)
+                c.roundRect(x0, y0, card_w, card_h, 4, fill=1, stroke=1)
+
+                hdr_h = 13 * mm
+                c.setFillColor(theme_col)
+                c.roundRect(x0, y0 + card_h - hdr_h, card_w, hdr_h, 4, fill=1, stroke=0)
+                c.rect(x0, y0 + card_h - hdr_h, card_w, 4, fill=1, stroke=0)
+
+                if os.path.exists(basic_logo):
+                    try: c.drawImage(basic_logo, x0 + 2*mm, y0 + card_h - 11*mm, width=9*mm, height=9*mm, mask='auto')
+                    except Exception: pass
+                if os.path.exists(school_logo):
+                    try:
+                        c.drawImage(school_logo, x0 + card_w - 11*mm, y0 + card_h - 11*mm, width=9*mm, height=9*mm, mask='auto')
+                        c.saveState(); c.setFillAlpha(0.06)
+                        c.drawImage(school_logo, x0 + card_w/2 - 14*mm, y0 + 6*mm, width=28*mm, height=28*mm, mask='auto')
+                        c.restoreState()
+                    except Exception: pass
+
+                c.setFillColor(colors.HexColor("#FFD700")); c.setFont("Helvetica-Bold", 7.8)
+                c.drawCentredString(x0 + card_w / 2, y0 + card_h - 5*mm, "PRIMARY SCHOOL PANAUTA")
+                c.setFillColor(colors.white); c.setFont("Helvetica-Bold", 5.8)
+                c.drawCentredString(x0 + card_w / 2, y0 + card_h - 8.3*mm, "WAZIRGANJ, BUDAUN | UDISE: 09191204201")
+                c.setFillColor(colors.HexColor("#90EE90")); c.setFont("Helvetica-Bold", 5.8)
+                c.drawCentredString(x0 + card_w / 2, y0 + card_h - 11.5*mm, card_title)
+
+                px, py, pw, ph = x0 + 3 * mm, y0 + 13 * mm, 20 * mm, 25 * mm
+                c.setStrokeColor(theme_col); c.setLineWidth(0.8); c.rect(px, py, pw, ph)
+                if rec['photo'] and os.path.exists(rec['photo']):
+                    try:
+                        c.drawImage(rec['photo'], px + 0.5, py + 0.5, width=pw - 1, height=ph - 1, mask='auto')
+                    except Exception:
+                        pass
+                else:
+                    c.setFillColor(colors.grey); c.setFont("Helvetica-Bold", 6)
+                    c.drawCentredString(px + pw/2, py + ph/2, "PHOTO")
+
+                tx, ty = x0 + 25.5 * mm, y0 + card_h - 17.5 * mm
+                for l_idx, (lbl_k, val_k) in enumerate(rec['lines']):
+                    curr_y = ty - l_idx * (4.3 * mm)
+                    c.setFillColor(theme_col); c.setFont("Helvetica-Bold", 6.2)
+                    c.drawString(tx, curr_y, lbl_k)
+                    c.setFillColor(colors.black); c.setFont("Helvetica-Bold" if l_idx in [0, 1] else "Helvetica", 6.2)
+                    c.drawString(tx + 13.5 * mm, curr_y, val_k)
+
+                c.setFillColor(footer_bg); c.rect(x0 + 1, y0 + 1, card_w - 2, 7.5 * mm, fill=1, stroke=0)
+                c.setFillColor(theme_col); c.setFont("Helvetica-Bold", 5.8)
+                c.drawString(x0 + 3 * mm, y0 + 3 * mm, f"Session: {rec['valid']}")
+                c.setFillColor(colors.black)
+                c.drawRightString(x0 + card_w - 3 * mm, y0 + 3 * mm, "Headmaster Sign & Seal")
+                c.restoreState()
+
+            c.save()
+            self.popup('ID Cards Ready', f"✅ {len(records)} {role_type.upper()} ID Card(s) Generated!\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as ex:
+            self.popup('ID Card Error', f"PDF Generation Failed: {str(ex)}")
 
     def generate_class_wise_student_list_pdf(self, target_class='All Classes'):
         import os
@@ -10093,6 +10324,407 @@ class DashboardScreen(Screen):
         except Exception as ex:
             self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
 
+    # 🆔 🖨️ [STUDENTS WITHOUT AADHAAR LIST PDF - A4 PORTRAIT]
+    def generate_students_without_aadhaar_pdf(self, target_class='All Classes'):
+        import os
+        from datetime import datetime
+        from reportlab.lib.pagesizes import A4
+        from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib import colors
+
+        if not os.path.exists(EXCEL_FILE):
+            self.popup('Alert', 'Student Database (Student_Database.xlsx) not found!')
+            return
+
+        try:
+            all_students = self._get_fast_excel_records(EXCEL_FILE) if hasattr(self, '_get_fast_excel_records') else []
+            if not all_students:
+                df_st = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_students = [dict(r) for _, r in df_st.iterrows()]
+
+            tc_srs = self._get_tc_issued_sr_set() if hasattr(self, '_get_tc_issued_sr_set') else set()
+            now = datetime.today()
+            curr_yr = now.year if now.month >= 4 else (now.year - 1)
+            curr_sess_str = f"{curr_yr}-{curr_yr+1}"
+
+            no_aadhaar_students = []
+            target_cls_low = target_class.strip().lower()
+            target_cls_num = target_cls_low.replace('class', '').strip()
+
+            for row in all_students:
+                r_name = str(row.get('NAME', '')).strip()
+                if not r_name or r_name.lower() in ['nan', 'none']:
+                    continue
+
+                # केवल Active Students को शामिल करें
+                if hasattr(self, '_is_student_active_in_session'):
+                    if not self._is_student_active_in_session(row, curr_sess_str, tc_srs):
+                        continue
+                else:
+                    r_sr_chk = str(row.get('SR NO', '')).strip().split('.')[0].lstrip('0') or '0'
+                    st_stat = str(row.get('STUDENT STATUS', row.get('STATUS', ''))).strip().upper()
+                    if r_sr_chk in tc_srs or any(k in st_stat for k in ['TC', 'LEFT', 'PASSOUT', 'PASSED OUT', 'INACTIVE']):
+                        continue
+
+                r_cls_raw = str(row.get('CLASS', '')).strip()
+                r_cls_low = r_cls_raw.lower()
+                r_cls_num = r_cls_low.replace('class', '').strip()
+
+                if target_cls_low != 'all classes':
+                    if r_cls_low != target_cls_low and r_cls_num != target_cls_num:
+                        continue
+
+                # आधार नंबर की जाँच करें (यदि खाली है या 12 अंक नहीं हैं तो सूची में जोड़ें)
+                raw_adh = str(row.get('ST Aadhaar NO', row.get('ST AADHAR NO', row.get('AADHAR NUMBER', '')))).strip()
+                if raw_adh.endswith('.0'):
+                    raw_adh = raw_adh[:-2]
+                digits_adh = ''.join(filter(str.isdigit, raw_adh))
+
+                if len(digits_adh) != 12:
+                    no_aadhaar_students.append(row)
+
+            if not no_aadhaar_students:
+                self.popup('All Complete', f'Great! All active students in {target_class} have valid 12-digit Aadhaar numbers!')
+                return
+
+            def _sort_key(item):
+                c_s = str(item.get('CLASS', '')).lower().replace('class', '').strip()
+                c_n = int(c_s) if c_s.isdigit() else 99
+                sr_s = str(item.get('SR NO', '')).split('.')[0].strip()
+                sr_n = int(sr_s) if sr_s.isdigit() else 99999
+                return (c_n, sr_n)
+
+            no_aadhaar_students.sort(key=_sort_key)
+
+            clean_cls_tag = target_class.replace(' ', '_')
+            out_pdf = f"Students_Without_Aadhaar_{clean_cls_tag}_{curr_sess_str.replace('-', '_')}.pdf"
+            doc_pdf = SimpleDocTemplate(out_pdf, pagesize=A4, rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=18)
+            story = []
+
+            MAROON_THEME = colors.HexColor("#8B0000")
+            LIGHT_RED = colors.HexColor("#FDF2F2")
+
+            h_main = ParagraphStyle('H_M_NA', fontName='Helvetica-Bold', fontSize=14, leading=18, textColor=MAROON_THEME, alignment=1)
+            h_sub = ParagraphStyle('H_S_NA', fontName='Helvetica-Bold', fontSize=9.5, leading=13, textColor=colors.black, alignment=1)
+            th_style = ParagraphStyle('T_H_NA', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.white, alignment=1)
+            td_bold = ParagraphStyle('T_B_NA', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=1)
+            td_left = ParagraphStyle('T_L_NA', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=0)
+            td_norm = ParagraphStyle('T_N_NA', fontName='Helvetica', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=1)
+
+            story.append(Spacer(1, 6))
+            story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h_main))
+            story.append(Paragraph(f"<b>LIST OF STUDENTS WITHOUT AADHAAR NUMBER  •  {target_class.upper()}  •  SESSION: {curr_sess_str}</b>", h_sub))
+            story.append(Spacer(1, 10))
+
+            headers = [
+                Paragraph("<b>S.No</b>", th_style),
+                Paragraph("<b>SR NO</b>", th_style),
+                Paragraph("<b>STUDENT NAME</b>", th_style),
+                Paragraph("<b>FATHER'S NAME</b>", th_style),
+                Paragraph("<b>MOTHER'S NAME</b>", th_style),
+                Paragraph("<b>D.O.B.</b>", th_style),
+                Paragraph("<b>CLASS</b>", th_style),
+                Paragraph("<b>MOBILE NO</b>", th_style),
+                Paragraph("<b>REMARK / SIGN</b>", th_style)
+            ]
+            table_rows = [headers]
+
+            for idx, st in enumerate(no_aadhaar_students, start=1):
+                def _val(k):
+                    v = str(st.get(k, '')).strip()
+                    if v.endswith('.0'):
+                        v = v[:-2]
+                    return '---' if v.lower() in ['', 'nan', 'none'] else v
+
+                sr_v = _val('SR NO')
+                nm_v = _val('NAME').upper()
+                fn_v = _val("FATHER'S NAME").upper()
+                mn_v = _val("MOTHER'S NAME").upper()
+                cls_v = _val('CLASS').upper()
+
+                dob_raw = _val('DATE OF BIRTH (DDMMYYYY)')
+                if dob_raw == '---':
+                    dob_raw = _val('DATE OF BIRTH')
+                c_dt = dob_raw.replace('-', '').replace('/', '').strip()
+                if len(c_dt) == 8 and c_dt.isdigit():
+                    dob_v = f"{c_dt[0:2]}-{c_dt[2:4]}-{c_dt[4:8]}"
+                elif len(c_dt) == 7 and c_dt.isdigit():
+                    dob_v = f"0{c_dt[0]}-{c_dt[1:3]}-{c_dt[3:7]}"
+                else:
+                    dob_v = dob_raw
+
+                mob_v = _val('MOBILE NUMBER')
+                if mob_v == '---':
+                    mob_v = _val('MOBILE NO')
+
+                table_rows.append([
+                    Paragraph(str(idx), td_bold),
+                    Paragraph(sr_v, td_bold),
+                    Paragraph(nm_v, td_left),
+                    Paragraph(fn_v, td_norm),
+                    Paragraph(mn_v, td_norm),
+                    Paragraph(dob_v, td_norm),
+                    Paragraph(cls_v, td_bold),
+                    Paragraph(mob_v, td_norm),
+                    Paragraph("Aadhaar Pending", td_norm)
+                ])
+
+            t_list = Table(table_rows, colWidths=[26, 38, 95, 92, 88, 54, 42, 60, 70], repeatRows=1)
+            st_rules = [
+                ('GRID', (0, 0), (-1, -1), 0.7, colors.HexColor("#4A4A4A")),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (-1, 0), MAROON_THEME),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('ALIGN', (2, 1), (2, -1), 'LEFT'),
+                ('LEFTPADDING', (2, 1), (2, -1), 4),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4)
+            ]
+            for i in range(1, len(table_rows)):
+                if i % 2 == 0:
+                    st_rules.append(('BACKGROUND', (0, i), (-1, i), LIGHT_RED))
+            t_list.setStyle(TableStyle(st_rules))
+            story.append(t_list)
+            story.append(Spacer(1, 28))
+
+            t_sig = Table(
+                [
+                    [Paragraph("________________________", td_bold), Paragraph("________________________", td_bold)],
+                    [Paragraph("CLASS TEACHER SIGNATURE", td_bold), Paragraph("HEADMASTER SEAL & SIGNATURE", td_bold)]
+                ],
+                colWidths=[282.5, 282.5]
+            )
+            t_sig.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
+            story.append(t_sig)
+
+            def draw_first_page_bg(canvas, document):
+                canvas.saveState()
+                if os.path.exists(get_exe_safe_path("basic.png")):
+                    canvas.drawImage(get_exe_safe_path("basic.png"), 18, 786, width=42, height=40, mask='auto')
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.drawImage(logo_p, 535, 786, width=42, height=40, mask='auto')
+                    canvas.saveState()
+                    canvas.setFillAlpha(0.04)
+                    canvas.drawImage(logo_p, 172, 296, width=250, height=250, mask='auto')
+                    canvas.restoreState()
+                canvas.restoreState()
+
+            def draw_later_pages_bg(canvas, document):
+                canvas.saveState()
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.setFillAlpha(0.04)
+                    canvas.drawImage(logo_p, 172, 296, width=250, height=250, mask='auto')
+                canvas.restoreState()
+
+            doc_pdf.build(story, onFirstPage=draw_first_page_bg, onLaterPages=draw_later_pages_bg)
+            self.popup('Report Hub', f"Without Aadhaar Student List Generated!\nTotal Pending Students: {len(no_aadhaar_students)}\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as ex:
+            self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
+    
+    # 🆔 🖨️ [STUDENTS WITHOUT APAAR ID LIST PDF - A4 PORTRAIT]
+    def generate_students_without_apaar_pdf(self, target_class='All Classes'):
+        import os
+        from datetime import datetime
+        from reportlab.lib.pagesizes import A4
+        from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib import colors
+
+        if not os.path.exists(EXCEL_FILE):
+            self.popup('Alert', 'Student Database (Student_Database.xlsx) not found!')
+            return
+
+        try:
+            all_students = self._get_fast_excel_records(EXCEL_FILE) if hasattr(self, '_get_fast_excel_records') else []
+            if not all_students:
+                df_st = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_students = [dict(r) for _, r in df_st.iterrows()]
+
+            tc_srs = self._get_tc_issued_sr_set() if hasattr(self, '_get_tc_issued_sr_set') else set()
+            now = datetime.today()
+            curr_yr = now.year if now.month >= 4 else (now.year - 1)
+            curr_sess_str = f"{curr_yr}-{curr_yr+1}"
+
+            no_apaar_students = []
+            target_cls_low = target_class.strip().lower()
+            target_cls_num = target_cls_low.replace('class', '').strip()
+
+            for row in all_students:
+                r_name = str(row.get('NAME', '')).strip()
+                if not r_name or r_name.lower() in ['nan', 'none']:
+                    continue
+
+                if hasattr(self, '_is_student_active_in_session'):
+                    if not self._is_student_active_in_session(row, curr_sess_str, tc_srs):
+                        continue
+                else:
+                    r_sr_chk = str(row.get('SR NO', '')).strip().split('.')[0].lstrip('0') or '0'
+                    st_stat = str(row.get('STUDENT STATUS', row.get('STATUS', ''))).strip().upper()
+                    if r_sr_chk in tc_srs or any(k in st_stat for k in ['TC', 'LEFT', 'PASSOUT', 'PASSED OUT', 'INACTIVE']):
+                        continue
+
+                r_cls_raw = str(row.get('CLASS', '')).strip()
+                r_cls_low = r_cls_raw.lower()
+                r_cls_num = r_cls_low.replace('class', '').strip()
+
+                if target_cls_low != 'all classes':
+                    if r_cls_low != target_cls_low and r_cls_num != target_cls_num:
+                        continue
+
+                # APAAR ID की जाँच करें (12 अंक नहीं होने पर सूची में जोड़ें)
+                raw_apr = str(row.get('APAAR ID', row.get('APAAR NO', ''))).strip()
+                if raw_apr.endswith('.0'):
+                    raw_apr = raw_apr[:-2]
+                digits_apr = ''.join(filter(str.isdigit, raw_apr))
+
+                if len(digits_apr) != 12:
+                    no_apaar_students.append(row)
+
+            if not no_apaar_students:
+                self.popup('All Complete', f'Great! All active students in {target_class} have valid 12-digit APAAR IDs!')
+                return
+
+            def _sort_key(item):
+                c_s = str(item.get('CLASS', '')).lower().replace('class', '').strip()
+                c_n = int(c_s) if c_s.isdigit() else 99
+                sr_s = str(item.get('SR NO', '')).split('.')[0].strip()
+                sr_n = int(sr_s) if sr_s.isdigit() else 99999
+                return (c_n, sr_n)
+
+            no_apaar_students.sort(key=_sort_key)
+
+            clean_cls_tag = target_class.replace(' ', '_')
+            out_pdf = f"Students_Without_APAAR_ID_{clean_cls_tag}_{curr_sess_str.replace('-', '_')}.pdf"
+            doc_pdf = SimpleDocTemplate(out_pdf, pagesize=A4, rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=18)
+            story = []
+
+            PURPLE_THEME = colors.HexColor("#4A148C")
+            LIGHT_PURPLE = colors.HexColor("#F3E5F5")
+
+            h_main = ParagraphStyle('H_M_AP', fontName='Helvetica-Bold', fontSize=14, leading=18, textColor=PURPLE_THEME, alignment=1)
+            h_sub = ParagraphStyle('H_S_AP', fontName='Helvetica-Bold', fontSize=9.5, leading=13, textColor=colors.black, alignment=1)
+            th_style = ParagraphStyle('T_H_AP', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.white, alignment=1)
+            td_bold = ParagraphStyle('T_B_AP', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=1)
+            td_left = ParagraphStyle('T_L_AP', fontName='Helvetica-Bold', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=0)
+            td_norm = ParagraphStyle('T_N_AP', fontName='Helvetica', fontSize=7.5, leading=9.5, textColor=colors.black, alignment=1)
+
+            story.append(Spacer(1, 6))
+            story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h_main))
+            story.append(Paragraph(f"<b>LIST OF STUDENTS WITHOUT APAAR ID  •  {target_class.upper()}  •  SESSION: {curr_sess_str}</b>", h_sub))
+            story.append(Spacer(1, 10))
+
+            headers = [
+                Paragraph("<b>S.No</b>", th_style),
+                Paragraph("<b>SR NO</b>", th_style),
+                Paragraph("<b>STUDENT NAME</b>", th_style),
+                Paragraph("<b>FATHER'S NAME</b>", th_style),
+                Paragraph("<b>MOTHER'S NAME</b>", th_style),
+                Paragraph("<b>D.O.B.</b>", th_style),
+                Paragraph("<b>CLASS</b>", th_style),
+                Paragraph("<b>MOBILE NO</b>", th_style),
+                Paragraph("<b>REMARK / SIGN</b>", th_style)
+            ]
+            table_rows = [headers]
+
+            for idx, st in enumerate(no_apaar_students, start=1):
+                def _val(k):
+                    v = str(st.get(k, '')).strip()
+                    if v.endswith('.0'):
+                        v = v[:-2]
+                    return '---' if v.lower() in ['', 'nan', 'none'] else v
+
+                sr_v = _val('SR NO')
+                nm_v = _val('NAME').upper()
+                fn_v = _val("FATHER'S NAME").upper()
+                mn_v = _val("MOTHER'S NAME").upper()
+                cls_v = _val('CLASS').upper()
+
+                dob_raw = _val('DATE OF BIRTH (DDMMYYYY)')
+                if dob_raw == '---':
+                    dob_raw = _val('DATE OF BIRTH')
+                c_dt = dob_raw.replace('-', '').replace('/', '').strip()
+                if len(c_dt) == 8 and c_dt.isdigit():
+                    dob_v = f"{c_dt[0:2]}-{c_dt[2:4]}-{c_dt[4:8]}"
+                elif len(c_dt) == 7 and c_dt.isdigit():
+                    dob_v = f"0{c_dt[0]}-{c_dt[1:3]}-{c_dt[3:7]}"
+                else:
+                    dob_v = dob_raw
+
+                mob_v = _val('MOBILE NUMBER')
+                if mob_v == '---':
+                    mob_v = _val('MOBILE NO')
+
+                table_rows.append([
+                    Paragraph(str(idx), td_bold),
+                    Paragraph(sr_v, td_bold),
+                    Paragraph(nm_v, td_left),
+                    Paragraph(fn_v, td_norm),
+                    Paragraph(mn_v, td_norm),
+                    Paragraph(dob_v, td_norm),
+                    Paragraph(cls_v, td_bold),
+                    Paragraph(mob_v, td_norm),
+                    Paragraph("APAAR Pending", td_norm)
+                ])
+
+            t_list = Table(table_rows, colWidths=[26, 38, 95, 92, 88, 54, 42, 60, 70], repeatRows=1)
+            st_rules = [
+                ('GRID', (0, 0), (-1, -1), 0.7, colors.HexColor("#4A4A4A")),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BACKGROUND', (0, 0), (-1, 0), PURPLE_THEME),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('ALIGN', (2, 1), (2, -1), 'LEFT'),
+                ('LEFTPADDING', (2, 1), (2, -1), 4),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4)
+            ]
+            for i in range(1, len(table_rows)):
+                if i % 2 == 0:
+                    st_rules.append(('BACKGROUND', (0, i), (-1, i), LIGHT_PURPLE))
+            t_list.setStyle(TableStyle(st_rules))
+            story.append(t_list)
+            story.append(Spacer(1, 28))
+
+            t_sig = Table(
+                [
+                    [Paragraph("________________________", td_bold), Paragraph("________________________", td_bold)],
+                    [Paragraph("CLASS TEACHER SIGNATURE", td_bold), Paragraph("HEADMASTER SEAL & SIGNATURE", td_bold)]
+                ],
+                colWidths=[282.5, 282.5]
+            )
+            t_sig.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
+            story.append(t_sig)
+
+            def draw_first_page_bg(canvas, document):
+                canvas.saveState()
+                if os.path.exists(get_exe_safe_path("basic.png")):
+                    canvas.drawImage(get_exe_safe_path("basic.png"), 18, 786, width=42, height=40, mask='auto')
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.drawImage(logo_p, 535, 786, width=42, height=40, mask='auto')
+                    canvas.saveState()
+                    canvas.setFillAlpha(0.04)
+                    canvas.drawImage(logo_p, 172, 296, width=250, height=250, mask='auto')
+                    canvas.restoreState()
+                canvas.restoreState()
+
+            def draw_later_pages_bg(canvas, document):
+                canvas.saveState()
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.setFillAlpha(0.04)
+                    canvas.drawImage(logo_p, 172, 296, width=250, height=250, mask='auto')
+                canvas.restoreState()
+
+            doc_pdf.build(story, onFirstPage=draw_first_page_bg, onLaterPages=draw_later_pages_bg)
+            self.popup('Report Hub', f"Without APAAR ID Student List Generated!\nTotal Pending Students: {len(no_apaar_students)}\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as ex:
+            self.popup('Print Error', f"PDF Compilation Failed: {str(ex)}")
+    
     def generate_staff_form_pdf(self, instance):
         import os
         pass
