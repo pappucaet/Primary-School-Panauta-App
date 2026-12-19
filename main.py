@@ -1453,7 +1453,7 @@ class DashboardScreen(Screen):
         self.header.add_widget(user_badge)
             
         self.outer.add_widget(self.header)
-        menu = ['HOME', 'STUDENT REGISTRATION', 'STUDENT ATTENDANCE', 'MARKS ENTRY', 'RESULTS', 'HEIGHT & WEIGHT', 'D.B.T.', 'MDM', 'STAFF DETAIL', 'S.M.C. MEMBERS', 'COOK DETAILS', 'GRANT DETAILS', 'TRANSFER CERTIFICATE', 'PHOTO GALLERY', 'GOOGLE DRIVE SYNC', 'BACKUP DATA', 'RESTORE DATA', 'LOGOUT']
+        menu = ['HOME', 'STUDENT REGISTRATION', 'STUDENT ID CARD', 'STUDENT ATTENDANCE', 'MARKS ENTRY', 'RESULTS', 'HEIGHT & WEIGHT', 'D.B.T.', 'MDM', 'STAFF DETAIL', 'S.M.C. MEMBERS', 'COOK DETAILS', 'GRANT DETAILS', 'TRANSFER CERTIFICATE', 'PHOTO GALLERY', 'GOOGLE DRIVE SYNC', 'BACKUP DATA', 'RESTORE DATA', 'LOGOUT']
 
         if is_mob:
             # मोबाइल Portrait मोड: ऊपर क्षैतिज स्क्रॉल मेनू बार + नीचे 100% फुल पेज
@@ -1854,6 +1854,7 @@ class DashboardScreen(Screen):
         elif instance.text in ['EXIT', 'LOGOUT']:
             self.logout_user_action()
         elif instance.text == 'STUDENT REGISTRATION': self.load_form()
+        elif instance.text == 'STUDENT ID CARD': self.load_id_card_view()       
         elif instance.text == 'STUDENT ATTENDANCE': self.load_attendance_view()
         elif instance.text == 'MARKS ENTRY': self.load_marks_entry_view()
         elif instance.text == 'HEIGHT & WEIGHT': self.load_height_weight_view()
@@ -9626,6 +9627,279 @@ class DashboardScreen(Screen):
         btn_gen.bind(on_press=_start_print)
         pop.open()
 
+    # 🪪 [STUDENT ID CARD GENERATOR POPUP]: सिंगल छात्र या पूरी क्लास के ID कार्ड बनाना
+    def load_id_card_view(self, instance=None):
+        is_mob = (kivy_platform != 'win')
+        pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(10))
+
+        lbl1 = Label(
+            text='[OPTION 1] Single Student ID Card (Enter SR No.):',
+            color=(1, 1, 0.7, 1),
+            bold=True,
+            font_size=sp(13) if is_mob else 13,
+            size_hint_y=None,
+            height=dp(24),
+            halign='left'
+        )
+        lbl1.bind(size=lbl1.setter('text_size'))
+        pl.add_widget(lbl1)
+
+        row_single = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(42) if is_mob else 38)
+        in_sr = CustomText(hint_text='Enter SR No. (e.g. 105)', only_digits=True, multiline=False, size_hint_x=0.58)
+        btn_single = Button(text='PRINT SINGLE ID', size_hint_x=0.42, background_normal='', background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(12) if is_mob else 12)
+        row_single.add_widget(in_sr)
+        row_single.add_widget(btn_single)
+        pl.add_widget(row_single)
+
+        lbl2 = Label(
+            text='[OPTION 2] Bulk Class-Wise ID Cards (A4 Print Sheet):',
+            color=(0.7, 0.95, 1, 1),
+            bold=True,
+            font_size=sp(13) if is_mob else 13,
+            size_hint_y=None,
+            height=dp(24),
+            halign='left'
+        )
+        lbl2.bind(size=lbl2.setter('text_size'))
+        pl.add_widget(lbl2)
+
+        row_bulk = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(42) if is_mob else 38)
+        sp_cls = CustomSpinner(text='All Classes', values=('All Classes', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5'), size_hint_x=0.58)
+        btn_bulk = Button(text='PRINT CLASS IDs', size_hint_x=0.42, background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12) if is_mob else 12)
+        row_bulk.add_widget(sp_cls)
+        row_bulk.add_widget(btn_bulk)
+        pl.add_widget(row_bulk)
+
+        btn_cls = Button(text='CLOSE', background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, size_hint_y=None, height=dp(42) if is_mob else 38)
+        pl.add_widget(btn_cls)
+
+        pop = Popup(
+            title='Student Identity Card (ID Card) Generator',
+            content=pl,
+            size_hint=(0.94, 0.54) if is_mob else (0.52, 0.46),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cls.bind(on_press=pop.dismiss)
+
+        def _run_single(x):
+            sr_q = in_sr.text.strip()
+            if not sr_q:
+                self.popup('Alert', 'Please enter Student SR No. first!')
+                return
+            pop.dismiss()
+            self.generate_student_id_cards_pdf(target_sr=sr_q)
+
+        def _run_bulk(x):
+            c_q = sp_cls.text.strip()
+            pop.dismiss()
+            self.generate_student_id_cards_pdf(target_class=c_q)
+
+        btn_single.bind(on_press=_run_single)
+        btn_bulk.bind(on_press=_run_bulk)
+        pop.open()
+    
+    def generate_student_id_cards_pdf(self, target_sr=None, target_class='All Classes'):
+        import os
+        from datetime import datetime
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import mm
+        from reportlab.pdfgen import canvas as pdf_canvas
+        from reportlab.lib import colors
+
+        if not os.path.exists(EXCEL_FILE):
+            self.popup('Alert', 'Student Database (Student_Database.xlsx) not found!')
+            return
+
+        try:
+            all_students = self._get_fast_excel_records(EXCEL_FILE) if hasattr(self, '_get_fast_excel_records') else []
+            if not all_students:
+                df_st = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_students = [dict(r) for _, r in df_st.iterrows()]
+
+            tc_srs = self._get_tc_issued_sr_set() if hasattr(self, '_get_tc_issued_sr_set') else set()
+            now = datetime.today()
+            curr_yr = now.year if now.month >= 4 else (now.year - 1)
+            curr_sess_str = f"{curr_yr}-{curr_yr+1}"
+
+            selected_students = []
+            for row in all_students:
+                r_name = str(row.get('NAME', '')).strip()
+                if not r_name or r_name.lower() in ['nan', 'none']:
+                    continue
+
+                sr_clean = str(row.get('SR NO', '')).strip().split('.')[0].strip()
+                if target_sr:
+                    if sr_clean == str(target_sr).strip():
+                        selected_students.append(row)
+                        break
+                else:
+                    if hasattr(self, '_is_student_active_in_session'):
+                        if not self._is_student_active_in_session(row, curr_sess_str, tc_srs):
+                            continue
+                    r_cls = str(row.get('CLASS', '')).strip().lower()
+                    t_cls = target_class.strip().lower()
+                    if t_cls != 'all classes' and r_cls != t_cls and r_cls.replace('class', '').strip() != t_cls.replace('class', '').strip():
+                        continue
+                    selected_students.append(row)
+
+            if not selected_students:
+                self.popup('Not Found', 'No matching active student found for ID Card!')
+                return
+
+            tag = f"SR_{target_sr}" if target_sr else target_class.replace(' ', '_')
+            out_pdf = f"Student_ID_Cards_{tag}_{curr_sess_str.replace('-', '_')}.pdf"
+            c = pdf_canvas.Canvas(out_pdf, pagesize=A4)
+            page_w, page_h = A4
+
+            # प्रत्येक ID Card का मानक आकार: 88mm चौड़ाई x 56mm ऊँचाई (A4 पर 2x4 = 8 कार्ड प्रति पेज)
+            card_w = 88 * mm
+            card_h = 56 * mm
+            margin_x = 13 * mm
+            margin_top = 15 * mm
+            gap_x = 8 * mm
+            gap_y = 8 * mm
+
+            basic_logo = get_exe_safe_path('basic.png')
+            school_logo = get_exe_safe_path('logo.png')
+
+            for idx, st in enumerate(selected_students):
+                if idx > 0 and idx % 8 == 0:
+                    c.showPage()
+
+                pos_on_page = idx % 8
+                col_i = pos_on_page % 2
+                row_i = pos_on_page // 2
+
+                x0 = margin_x + col_i * (card_w + gap_x)
+                y0 = page_h - margin_top - (row_i + 1) * card_h - row_i * gap_y
+
+                # 1. बाहरी कटिंग बॉर्डर और मुख्य कार्ड फ़्रेम
+                c.saveState()
+                c.setDash(2, 2)
+                c.setStrokeColor(colors.grey)
+                c.setLineWidth(0.5)
+                c.rect(x0 - 2, y0 - 2, card_w + 4, card_h + 4)
+                c.setDash()
+
+                c.setFillColor(colors.white)
+                c.setStrokeColor(colors.HexColor("#0A3663"))
+                c.setLineWidth(1.2)
+                c.roundRect(x0, y0, card_w, card_h, 4, fill=1, stroke=1)
+
+                # 2. ऊपरी हेडर पट्टी (गहरा नीला)
+                hdr_h = 13 * mm
+                c.setFillColor(colors.HexColor("#0A3663"))
+                c.roundRect(x0, y0 + card_h - hdr_h, card_w, hdr_h, 4, fill=1, stroke=0)
+                c.rect(x0, y0 + card_h - hdr_h, card_w, 4, fill=1, stroke=0)
+
+                if os.path.exists(basic_logo):
+                    try:
+                        c.drawImage(basic_logo, x0 + 2*mm, y0 + card_h - 11*mm, width=9*mm, height=9*mm, mask='auto')
+                    except Exception:
+                        pass
+                if os.path.exists(school_logo):
+                    try:
+                        c.drawImage(school_logo, x0 + card_w - 11*mm, y0 + card_h - 11*mm, width=9*mm, height=9*mm, mask='auto')
+                        c.saveState()
+                        c.setFillAlpha(0.06)
+                        c.drawImage(school_logo, x0 + card_w/2 - 14*mm, y0 + 6*mm, width=28*mm, height=28*mm, mask='auto')
+                        c.restoreState()
+                    except Exception:
+                        pass
+
+                c.setFillColor(colors.HexColor("#FFD700"))
+                c.setFont("Helvetica-Bold", 7.8)
+                c.drawCentredString(x0 + card_w / 2, y0 + card_h - 5*mm, "PRIMARY SCHOOL PANAUTA")
+                c.setFillColor(colors.white)
+                c.setFont("Helvetica-Bold", 5.8)
+                c.drawCentredString(x0 + card_w / 2, y0 + card_h - 8.3*mm, "WAZIRGANJ, BUDAUN | UDISE: 09191204201")
+                c.setFillColor(colors.HexColor("#90EE90"))
+                c.setFont("Helvetica-Bold", 6)
+                c.drawCentredString(x0 + card_w / 2, y0 + card_h - 11.5*mm, f"STUDENT IDENTITY CARD ({curr_sess_str})")
+
+                # 3. बाईं तरफ छात्र की पासपोर्ट फ़ोटो
+                px = x0 + 3 * mm
+                py = y0 + 13 * mm
+                pw = 20 * mm
+                ph = 25 * mm
+                c.setStrokeColor(colors.HexColor("#0A3663"))
+                c.setLineWidth(0.8)
+                c.rect(px, py, pw, ph)
+
+                sr_v = str(st.get('SR NO', '')).strip().split('.')[0].strip()
+                no_z_sr = sr_v.lstrip('0') or '0'
+                st_pic = ""
+                for folder in [PHOTO_DIR, 'student_photos', 'Photos']:
+                    for c_nm in list(dict.fromkeys([sr_v, no_z_sr])):
+                        for ext in ['.jpg', '.jpeg', '.png', '.bmp']:
+                            cand = os.path.join(folder, f"{c_nm}{ext}")
+                            if os.path.exists(cand):
+                                st_pic = cand
+                                break
+                        if st_pic:
+                            break
+                    if st_pic:
+                        break
+
+                if st_pic:
+                    try:
+                        c.drawImage(st_pic, px + 0.5, py + 0.5, width=pw - 1, height=ph - 1, mask='auto')
+                    except Exception:
+                        pass
+                else:
+                    c.setFillColor(colors.grey)
+                    c.setFont("Helvetica-Bold", 6)
+                    c.drawCentredString(px + pw/2, py + ph/2, "PHOTO")
+
+                # 4. दाईं तरफ छात्र का विवरण
+                def _g(k):
+                    v = str(st.get(k, '')).strip()
+                    if v.endswith('.0'):
+                        v = v[:-2]
+                    return '---' if v.lower() in ['', 'nan', 'none'] else v
+
+                tx = x0 + 25.5 * mm
+                ty = y0 + card_h - 17.5 * mm
+                line_gap = 4.3 * mm
+
+                dob_clean = format_date_dd_mm_yyyy(_g('DATE OF BIRTH (DDMMYYYY)')) or _g('DATE OF BIRTH')
+                info_lines = [
+                    ("SR No:", f"{sr_v}   |   Class: {_g('CLASS')}"),
+                    ("Name:", _g('NAME').upper()[:24]),
+                    ("Father:", _g("FATHER'S NAME").upper()[:24]),
+                    ("Mother:", _g("MOTHER'S NAME").upper()[:24]),
+                    ("D.O.B.:", f"{dob_clean}   |   PEN: {_g('PEN NO')}"),
+                    ("Mobile:", _g('MOBILE NUMBER')),
+                    ("Address:", _g('ADDRESS').upper()[:26])
+                ]
+
+                for l_idx, (lbl_k, val_k) in enumerate(info_lines):
+                    curr_y = ty - l_idx * line_gap
+                    c.setFillColor(colors.HexColor("#0A3663"))
+                    c.setFont("Helvetica-Bold", 6.3)
+                    c.drawString(tx, curr_y, lbl_k)
+                    c.setFillColor(colors.black)
+                    c.setFont("Helvetica-Bold" if l_idx in [0, 1] else "Helvetica", 6.3)
+                    c.drawString(tx + 12.5 * mm, curr_y, val_k)
+
+                # 5. निचली पट्टी और प्रधानाध्यापक हस्ताक्षर
+                c.setFillColor(colors.HexColor("#E8F5E9"))
+                c.rect(x0 + 1, y0 + 1, card_w - 2, 7.5 * mm, fill=1, stroke=0)
+                c.setFillColor(colors.HexColor("#1B5E20"))
+                c.setFont("Helvetica-Bold", 5.8)
+                c.drawString(x0 + 3 * mm, y0 + 3 * mm, "Valid for Session: " + curr_sess_str)
+                c.setFillColor(colors.black)
+                c.drawRightString(x0 + card_w - 3 * mm, y0 + 3 * mm, "Principal Sign & Seal")
+                c.restoreState()
+
+            c.save()
+            self.popup('ID Card Ready', f"✅ {len(selected_students)} Student ID Card(s) Generated!\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as ex:
+            self.popup('ID Card Error', f"PDF Generation Failed: {str(ex)}")
+
     def generate_class_wise_student_list_pdf(self, target_class='All Classes'):
         import os
         from datetime import datetime
@@ -11176,6 +11450,40 @@ class DashboardScreen(Screen):
                             self._excel_ram_cache = {}
                         if hasattr(self, 'sync_all_to_public_download_folder'):
                             self.sync_all_to_public_download_folder(silent=True)
+
+                        # डाउनलोड पूरा होते ही जो भी मॉड्यूल खुला हो, उसे तुरंत (Instantly) रिफ्रेश करें
+                        cv = getattr(self, 'current_view', '')
+                        try:
+                            if cv == 'welcome':
+                                self.show_welcome(force_reload=True)
+                            elif cv == 'registration':
+                                self.load_form()
+                            elif cv == 'attendance':
+                                self.refresh_attendance_grid()
+                            elif cv == 'marks':
+                                self.load_marks_entry_view()
+                            elif cv == 'height_weight':
+                                self.refresh_hw_grid()
+                            elif cv == 'dbt':
+                                self.refresh_dbt_grid()
+                            elif cv == 'mdm':
+                                sub_v = getattr(self, 'current_mdm_sub_view_type', 'daily')
+                                self.switch_mdm_sub_view(sub_v)
+                            elif cv == 'staff_registration':
+                                self.refresh_staff_list_grid()
+                            elif cv == 'smc_details':
+                                self.refresh_smc_members_grid()
+                            elif cv == 'cook_details':
+                                self.refresh_cook_members_grid()
+                            elif cv == 'grant_details':
+                                self.load_grant_details_view()
+                            elif cv == 'tc_module':
+                                self.load_tc_view()
+                            elif cv == 'photo_gallery':
+                                self.load_photo_gallery_view()
+                        except Exception as ref_err:
+                            print("Instant View Refresh Log:", str(ref_err))
+
                         btn_pull.text = '2. DOWNLOAD / SYNC DATA FROM GOOGLE DRIVE'
                         btn_pull.disabled = False
                         pop.dismiss()
