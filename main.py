@@ -3339,15 +3339,14 @@ class DashboardScreen(Screen):
 
             # 2. सभी फ़ोटो फ़ोल्डर्स (Small & Capital दोनों नामों से) पब्लिक फ़ोल्डर में बनाएं और कॉपी करें
             folder_mappings = {
-                'Photos': ['Photos', 'photos', 'Student_Photos'],
-                'Staff_Photos': ['Staff_Photos', 'staff_photos'],
+                'student_photos': ['student_photos', 'Photos', 'Student_Photos'],
+                'staff_photos': ['staff_photos', 'Staff_Photos'],
                 'SMC_Photos': ['SMC_Photos', 'smc_photos'],
                 'Cook_Photos': ['Cook_Photos', 'cook_photos'],
                 'User_Photos': ['User_Photos', 'user_photos'],
                 'School_Photo_Gallery': ['School_Photo_Gallery', 'school_photo_gallery'],
                 'Bulletin_Uploads': ['Bulletin_Uploads', 'bulletin_uploads']
             }
-
             for public_folder_name, possible_local_names in folder_mappings.items():
                 dst_dir = os.path.join(target_root, public_folder_name)
                 os.makedirs(dst_dir, exist_ok=True)
