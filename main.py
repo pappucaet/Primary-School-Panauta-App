@@ -1888,7 +1888,7 @@ class DashboardScreen(Screen):
             return card
 
         def make_gallery_strip(items_list):
-            row_box = BoxLayout(orientation='horizontal', spacing=dp(10) if is_mob else 12, size_hint_y=None, height=dp(155) if is_mob else 145)
+            row_box = BoxLayout(orientation='horizontal', spacing=dp(10) if is_mob else 12, size_hint_y=None, height=dp(155) if is_mob else 122)
             if is_mob:
                 row_box.size_hint_x = None
                 row_box.bind(minimum_width=row_box.setter('width'))
@@ -1908,85 +1908,86 @@ class DashboardScreen(Screen):
             left_panel.bind(minimum_height=left_panel.setter('height'))
         else:
             split_master_box = BoxLayout(orientation='horizontal', spacing=15, padding=10)
-            left_panel = BoxLayout(orientation='vertical', spacing=10, size_hint_x=0.75)
+            left_panel = BoxLayout(orientation='vertical', spacing=6, size_hint_x=0.75)
 
         lbl_wel = Label(text="Welcome to Primary School Panauta", font_size=sp(17) if is_mob else 24, bold=True, color=(0.05, 0.2, 0.4, 1), size_hint_y=None, height=dp(32) if is_mob else 32, halign='left', valign='middle')
         lbl_wel.bind(size=lbl_wel.setter('text_size'))
         left_panel.add_widget(lbl_wel)
 
-        # 📊 [LIVE INSPECTION AT-A-GLANCE STRIP + TODAY'S ATTENDANCE & MDM]
+        # 📊 [LIVE INSPECTION SUMMARY TABLE - TOP CARD]
         insp_stats = self._compute_live_inspection_stats()
-        insp_bar = BoxLayout(
-            orientation='vertical' if is_mob else 'horizontal',
+        summary_wrapper = BoxLayout(
+            orientation='vertical',
             size_hint_y=None,
-            height=dp(140) if is_mob else 78,
-            padding=(dp(8), dp(6)) if is_mob else (10, 6),
-            spacing=dp(6) if is_mob else 10
+            height=dp(195) if is_mob else 126,
+            spacing=dp(6) if is_mob else 6,
+            padding=dp(6) if is_mob else 6
         )
-        with insp_bar.canvas.before:
-            Color(0.04, 0.25, 0.45, 1)
-            insp_bar.bg_r = Rectangle(size=insp_bar.size, pos=insp_bar.pos)
-        insp_bar.bind(
-            size=lambda ins, val: setattr(insp_bar.bg_r, 'size', ins.size),
-            pos=lambda ins, val: setattr(insp_bar.bg_r, 'pos', ins.pos)
+        with summary_wrapper.canvas.before:
+            Color(0.04, 0.24, 0.42, 1)
+            summary_wrapper.bg_r = Rectangle(size=summary_wrapper.size, pos=summary_wrapper.pos)
+        summary_wrapper.bind(
+            size=lambda ins, val: setattr(summary_wrapper.bg_r, 'size', ins.size),
+            pos=lambda ins, val: setattr(summary_wrapper.bg_r, 'pos', ins.pos)
         )
 
-        stats_txt = (
-            f"ENROLLMENT: {insp_stats['total']} (Boys: {insp_stats['boys']} | Girls: {insp_stats['girls']})   •   "
-            f"STAFF: {insp_stats['staff']}   •   SMC: {insp_stats['smc']}\n"
-            f"TODAY ({insp_stats['today_date']}):  PRESENT: {insp_stats['today_present']}/{insp_stats['total']} "
-            f"(Boys: {insp_stats['today_boys']} | Girls: {insp_stats['today_girls']})   •   MDM: {insp_stats['today_mdm']} [{insp_stats['today_menu']}]\n"
-            f"DBT RECEIVED: {insp_stats['dbt_done']}/{insp_stats['total']}   •   "
-            f"NO AADHAAR: {insp_stats['no_adh']}   •   NO APAAR: {insp_stats['no_apr']}"
-        )
-        lbl_insp = Label(
-            text=stats_txt,
-            font_size=sp(10.8) if is_mob else 11.2,
-            bold=True,
-            color=(1, 0.95, 0.75, 1),
-            halign='left',
-            valign='middle',
-            size_hint_x=1 if is_mob else 0.62
-        )
-        lbl_insp.bind(size=lbl_insp.setter('text_size'))
-        insp_bar.add_widget(lbl_insp)
+        # 4-कॉलम की सुंदर बॉर्डर वाली समरी टेबल
+        tbl_grid = GridLayout(cols=2 if is_mob else 4, spacing=(2, 2), size_hint_y=None, height=dp(140) if is_mob else 82)
 
-        quick_act_row = BoxLayout(
-            orientation='horizontal',
-            size_hint=(1, None) if is_mob else (0.38, 1),
-            height=dp(38) if is_mob else 46,
-            spacing=dp(5)
-        )
-        btn_today_att = Button(
-            text='📷 TODAY ATT.',
-            background_normal='',
-            background_color=(0.08, 0.45, 0.78, 1),
-            bold=True,
-            font_size=sp(10.5) if is_mob else 10.5
-        )
-        btn_insp_pdf = Button(
-            text='🖨️ INSP. PDF',
-            background_normal='',
-            background_color=(0.85, 0.45, 0.0, 1),
-            bold=True,
-            font_size=sp(10.5) if is_mob else 10.5
-        )
-        btn_wa_alert = Button(
-            text='💬 WHATSAPP',
-            background_normal='',
-            background_color=(0.05, 0.60, 0.25, 1),
-            bold=True,
-            font_size=sp(10.5) if is_mob else 10.5
-        )
+        def _make_stat_tile(title_t, val_t, bg_c, val_c=(0.04, 0.22, 0.42, 1)):
+            cell = BoxLayout(orientation='vertical', padding=(4, 2))
+            with cell.canvas.before:
+                Color(*bg_c)
+                cell.r = Rectangle(size=cell.size, pos=cell.pos)
+            cell.bind(size=lambda ins, val: setattr(cell.r, 'size', ins.size), pos=lambda ins, val: setattr(cell.r, 'pos', ins.pos))
+
+            l1 = Label(text=title_t, font_size=sp(10) if is_mob else 10.5, bold=True, color=(0.25, 0.25, 0.25, 1), size_hint_y=0.42, halign='center', valign='middle')
+            l2 = Label(text=val_t, font_size=sp(11.5) if is_mob else 12, bold=True, color=val_c, size_hint_y=0.58, halign='center', valign='middle')
+            l1.bind(size=l1.setter('text_size'))
+            l2.bind(size=l2.setter('text_size'))
+            cell.add_widget(l1)
+            cell.add_widget(l2)
+            return cell
+
+        tbl_grid.add_widget(_make_stat_tile(f"ACTIVE ENROLLMENT ({insp_stats['session']})", f"Total: {insp_stats['total']}  (B: {insp_stats['boys']} | G: {insp_stats['girls']})", (0.93, 0.97, 1.0, 1)))
+        tbl_grid.add_widget(_make_stat_tile(f"TODAY ATTENDANCE ({insp_stats['today_date']})", f"Pres: {insp_stats['today_present']}/{insp_stats['total']} (B:{insp_stats['today_boys']} | G:{insp_stats['today_girls']})", (0.92, 0.99, 0.94, 1), (0.02, 0.45, 0.15, 1)))
+        tbl_grid.add_widget(_make_stat_tile(f"TODAY MDM ({insp_stats['today_menu']})", f"Beneficiaries: {insp_stats['today_mdm']} Students", (1.0, 0.97, 0.90, 1), (0.65, 0.30, 0.0, 1)))
+        tbl_grid.add_widget(_make_stat_tile("STAFF & SMC STRENGTH", f"Staff: {insp_stats['staff']}  |  SMC: {insp_stats['smc']}", (0.95, 0.94, 0.99, 1), (0.25, 0.15, 0.55, 1)))
+        tbl_grid.add_widget(_make_stat_tile("DBT PAYMENT STATUS", f"Received: {insp_stats['dbt_done']} / {insp_stats['total']}", (0.92, 0.99, 0.94, 1), (0.02, 0.45, 0.15, 1)))
+        tbl_grid.add_widget(_make_stat_tile("AADHAAR PENDING", f"{insp_stats['no_adh']} Students", (1.0, 0.93, 0.93, 1), (0.75, 0.1, 0.1, 1)))
+        tbl_grid.add_widget(_make_stat_tile("APAAR ID PENDING", f"{insp_stats['no_apr']} Students", (1.0, 0.93, 0.93, 1), (0.75, 0.1, 0.1, 1)))
+        tbl_grid.add_widget(_make_stat_tile("SCHOOL UDISE & BLOCK", "09191204201 | Wazirganj", (0.93, 0.97, 1.0, 1)))
+
+        summary_wrapper.add_widget(tbl_grid)
+
+        # नीचे तीनों त्वरित ऐक्शन बटन (बिना इमोजी डिब्बों के)
+        quick_act_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(38) if is_mob else 34, spacing=dp(8))
+        btn_today_att = Button(text='SCAN TODAY ATTENDANCE', background_normal='', background_color=(0.08, 0.45, 0.78, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
+        btn_insp_pdf = Button(text='PRINT INSPECTION PDF', background_normal='', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
+        btn_wa_alert = Button(text='WHATSAPP PARENT ALERT', background_normal='', background_color=(0.05, 0.60, 0.25, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
+
         btn_today_att.bind(on_press=lambda x: self.open_today_daily_attendance_scanner())
         btn_insp_pdf.bind(on_press=lambda x: self.generate_inspection_summary_pdf())
         btn_wa_alert.bind(on_press=lambda x: self.open_whatsapp_parent_alert_popup())
+
         quick_act_row.add_widget(btn_today_att)
         quick_act_row.add_widget(btn_insp_pdf)
         quick_act_row.add_widget(btn_wa_alert)
-        insp_bar.add_widget(quick_act_row)
+        summary_wrapper.add_widget(quick_act_row)
 
-        left_panel.add_widget(insp_bar)
+        lbl_wel = Label(
+            text="Welcome to Primary School Panauta",
+            font_size=sp(17) if is_mob else 20,
+            bold=True,
+            color=(0.05, 0.2, 0.4, 1),
+            size_hint_y=None,
+            height=dp(32) if is_mob else 38,
+            halign='left',
+            valign='middle'
+        )
+        lbl_wel.bind(size=lbl_wel.setter('text_size'))
+        left_panel.add_widget(lbl_wel)
+        left_panel.add_widget(summary_wrapper)
 
         school_activities = [
             ('smart_class.jpg', 'SMART CLASS', 'Use of ICT'),
@@ -1995,7 +1996,7 @@ class DashboardScreen(Screen):
         ]
         left_panel.add_widget(make_gallery_strip(school_activities))
         
-        lbl_ach = Label(text="🏆 SCHOOL HISTORIC ACHIEVEMENTS & GLORY", font_size=sp(12.5) if is_mob else 12, bold=True, color=(0.5, 0.2, 0, 1), size_hint_y=None, height=dp(24) if is_mob else 18, halign='left', valign='middle')
+        lbl_ach = Label(text="SCHOOL HISTORIC ACHIEVEMENTS & GLORY", font_size=sp(12.5) if is_mob else 12, bold=True, color=(0.5, 0.2, 0, 1), size_hint_y=None, height=dp(24) if is_mob else 18, halign='left', valign='middle')
         lbl_ach.bind(size=lbl_ach.setter('text_size'))
         left_panel.add_widget(lbl_ach)
         achievements_list = [
@@ -2005,7 +2006,7 @@ class DashboardScreen(Screen):
         ]
         left_panel.add_widget(make_gallery_strip(achievements_list))
         
-        lbl_cmp = Label(text="🏫 SCHOOL CAMPUS INFRASTRUCTURE", font_size=sp(12.5) if is_mob else 12, bold=True, color=(0, 0.35, 0.2, 1), size_hint_y=None, height=dp(24) if is_mob else 18, halign='left', valign='middle')
+        lbl_cmp = Label(text="SCHOOL CAMPUS INFRASTRUCTURE", font_size=sp(12.5) if is_mob else 12, bold=True, color=(0, 0.35, 0.2, 1), size_hint_y=None, height=dp(24) if is_mob else 18, halign='left', valign='middle')
         lbl_cmp.bind(size=lbl_cmp.setter('text_size'))
         left_panel.add_widget(lbl_cmp)
         campus_list = [
@@ -2016,9 +2017,8 @@ class DashboardScreen(Screen):
         left_panel.add_widget(make_gallery_strip(campus_list))
         if not is_mob:
             left_panel.add_widget(BoxLayout())
-        
         split_master_box.add_widget(left_panel)
-        
+
         # ➡️ [LIVE BULLETIN BOARD PANEL - Marquee Ticker + Image/Document Viewer]
         right_bulletin_panel = BoxLayout(orientation='vertical', spacing=dp(8) if is_mob else 10, size_hint=(1, None) if is_mob else (0.25, 1), height=dp(360) if is_mob else 500, padding=dp(8) if is_mob else 6)
         with right_bulletin_panel.canvas.before:
@@ -2419,6 +2419,20 @@ class DashboardScreen(Screen):
                     nm = str(r.get('NAME', '')).strip()
                     if not nm or nm.lower() in ['nan', 'none']:
                         continue
+
+                    raw_sr = str(r.get('SR NO', '')).strip().split('.')[0].strip()
+                    norm_sr = (raw_sr.lstrip('0') or '0') if raw_sr.isdigit() else raw_sr.upper()
+                    if norm_sr and norm_sr in tc_srs:
+                        continue
+
+                    # STUDENT STATUS और STATUS दोनों कॉलम जांचें (Passed Out और TC बाहर करें)
+                    st_stat1 = str(r.get('STUDENT STATUS', '')).strip().upper()
+                    st_stat2 = str(r.get('STATUS', '')).strip().upper()
+                    cls_raw = str(r.get('CLASS', '')).strip().upper()
+                    combined_stat = f"{st_stat1} {st_stat2} {cls_raw}"
+                    if any(k in combined_stat for k in ['PASSOUT', 'PASSED OUT', 'TC', 'LEFT', 'INACTIVE', 'DELETED']):
+                        continue
+
                     if hasattr(self, '_is_student_active_in_session') and not self._is_student_active_in_session(r, curr_sess, tc_srs):
                         continue
 
@@ -2430,7 +2444,7 @@ class DashboardScreen(Screen):
                     else:
                         stats['boys'] += 1
 
-                    c_num = ''.join(filter(str.isdigit, str(r.get('CLASS', ''))))
+                    c_num = ''.join(filter(str.isdigit, cls_raw))
                     c_key = f"Class {c_num}" if c_num in ['1', '2', '3', '4', '5'] else ''
                     if c_key:
                         stats['class_wise'][c_key]['total'] += 1
@@ -3246,9 +3260,8 @@ class DashboardScreen(Screen):
         self.content_area.clear_widgets(); self.current_view = 'registration'
         is_mob = (kivy_platform != 'win')
         with self.content_area.canvas.before: 
-            Color(1.0, 0.5, 0.9, 1); self.c_bg = Rectangle(size=self.content_area.size, pos=self.content_area.pos)
+            Color(0.93, 0.96, 0.99, 1); self.c_bg = Rectangle(size=self.content_area.size, pos=self.content_area.pos)
         self.content_area.bind(size=lambda ins, val: setattr(self.c_bg, 'size', ins.size), pos=lambda ins, val: setattr(self.c_bg, 'pos', ins.pos))
-        
         self.content_area.add_widget(Label(text='STUDENT PROFILE REGISTRATION', font_size=sp(18) if is_mob else 24, bold=True, color=(0,0,0,1), size_hint_y=None, height=dp(36) if is_mob else 45))
         
         form_body = BoxLayout(orientation='vertical' if is_mob else 'horizontal', spacing=dp(8) if is_mob else 15, padding=(5, 5, 5, 5))
@@ -4151,40 +4164,96 @@ class DashboardScreen(Screen):
         self.dbt_tab_index = 0
         self.refresh_dbt_grid()
 
-    # ⚡ [SUPER-FAST RAM CACHE ENGINE]: Excel फाइल को बार-बार पढ़ने से बचाने के लिए
+    def _is_cell_red_colored(self, cell_obj):
+        try:
+            def _check_hex_red(rgb_val):
+                if not rgb_val:
+                    return False
+                s = str(rgb_val).strip().upper()
+                if len(s) == 8:
+                    s = s[2:]
+                if len(s) == 6 and all(c in '0123456789ABCDEF' for c in s):
+                    r_v = int(s[0:2], 16)
+                    g_v = int(s[2:4], 16)
+                    b_v = int(s[4:6], 16)
+                    if r_v >= 150 and g_v <= 110 and b_v <= 110:
+                        return True
+                return False
+
+            if cell_obj.fill and cell_obj.fill.fill_type not in [None, 'none']:
+                fg = cell_obj.fill.fgColor
+                if fg and fg.type == 'rgb' and _check_hex_red(fg.rgb):
+                    return True
+                st = cell_obj.fill.start_color
+                if st and st.type == 'rgb' and _check_hex_red(st.rgb):
+                    return True
+
+            if cell_obj.font and cell_obj.font.color and cell_obj.font.color.type == 'rgb':
+                if _check_hex_red(cell_obj.font.color.rgb):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    # ⚡ [SUPER-FAST RAM CACHE ENGINE + RED CELL INACTIVE DETECTOR]
     def _get_fast_excel_records(self, file_path):
         import os, openpyxl
         if not os.path.exists(file_path):
             return []
-        
+
         if not hasattr(self, '_excel_ram_cache'):
             self._excel_ram_cache = {}
-            
+
         current_mtime = os.path.getmtime(file_path)
         cached_entry = self._excel_ram_cache.get(file_path)
-        
-        # यदि फ़ाइल में कोई बदलाव नहीं हुआ है, तो सीधे RAM से डेटा दें (0.001 सेकंड में!)
+
         if cached_entry and cached_entry['mtime'] == current_mtime:
             return cached_entry['records']
-            
-        # केवल फ़ाइल बदलने पर ही openpyxl से तेज़ रीडिंग करें
+
         records = []
+        is_student_db = ('student_database' in os.path.basename(file_path).lower())
         try:
-            wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
+            # Student_Database.xlsx के लिए read_only=False रखें ताकि सेल का लाल रंग (fill/font) पढ़ा जा सके
+            wb = openpyxl.load_workbook(file_path, read_only=(not is_student_db), data_only=True)
             ws = wb.active
-            rows_iter = ws.iter_rows(values_only=True)
-            headers = next(rows_iter, None)
-            if headers:
-                clean_headers = [str(h).strip() if h is not None else f"COL_{i}" for i, h in enumerate(headers)]
-                for row_vals in rows_iter:
-                    row_dict = {}
-                    for idx, val in enumerate(row_vals):
-                        if idx < len(clean_headers):
-                            s_val = "" if val is None else str(val).strip()
-                            if s_val.endswith('.0'):
-                                s_val = s_val[:-2]
-                            row_dict[clean_headers[idx]] = s_val
-                    records.append(row_dict)
+
+            if is_student_db:
+                all_rows_cells = list(ws.iter_rows())
+                if all_rows_cells:
+                    clean_headers = [str(c.value).strip() if c.value is not None else f"COL_{i}" for i, c in enumerate(all_rows_cells[0])]
+                    sr_col_idx = next((i for i, h in enumerate(clean_headers) if h.upper() == 'SR NO'), 0)
+
+                    for row_cells in all_rows_cells[1:]:
+                        if all(c.value is None for c in row_cells):
+                            continue
+                        row_dict = {}
+                        for idx, c_obj in enumerate(row_cells):
+                            if idx < len(clean_headers):
+                                s_val = "" if c_obj.value is None else str(c_obj.value).strip()
+                                if s_val.endswith('.0'):
+                                    s_val = s_val[:-2]
+                                row_dict[clean_headers[idx]] = s_val
+
+                        is_red = False
+                        if sr_col_idx < len(row_cells):
+                            is_red = self._is_cell_red_colored(row_cells[sr_col_idx])
+                        row_dict['_IS_RED_INACTIVE'] = 'YES' if is_red else 'NO'
+                        records.append(row_dict)
+            else:
+                rows_iter = ws.iter_rows(values_only=True)
+                headers = next(rows_iter, None)
+                if headers:
+                    clean_headers = [str(h).strip() if h is not None else f"COL_{i}" for i, h in enumerate(headers)]
+                    for row_vals in rows_iter:
+                        row_dict = {}
+                        for idx, val in enumerate(row_vals):
+                            if idx < len(clean_headers):
+                                s_val = "" if val is None else str(val).strip()
+                                if s_val.endswith('.0'):
+                                    s_val = s_val[:-2]
+                                row_dict[clean_headers[idx]] = s_val
+                        records.append(row_dict)
+
             wb.close()
             self._excel_ram_cache[file_path] = {'mtime': current_mtime, 'records': records}
         except Exception as e:
@@ -4322,13 +4391,19 @@ class DashboardScreen(Screen):
             self.popup('Restore Error', f"Restore fail ho gaya:\n{str(e)}")
 
     def _is_student_active_in_session(self, row, target_year_str, tc_sr_set):
+        if str(row.get('_IS_RED_INACTIVE', '')).strip().upper() == 'YES':
+            return False
+
         raw_sr = str(row.get('SR NO', '')).strip().split('.')[0].strip()
         norm_sr = (raw_sr.lstrip('0') or '0') if raw_sr.isdigit() else raw_sr.upper()
         if norm_sr and norm_sr in tc_sr_set:
             return False
 
-        st_status = str(row.get('STATUS', row.get('ACTIVE', 'ACTIVE'))).strip().upper()
-        if st_status in ['INACTIVE', 'LEFT', 'TC', 'PASSOUT', 'PASSED OUT', 'DELETED', 'NO']:
+        st_status1 = str(row.get('STUDENT STATUS', '')).strip().upper()
+        st_status2 = str(row.get('STATUS', '')).strip().upper()
+        cls_val = str(row.get('CLASS', '')).strip().upper()
+        combined = f"{st_status1} {st_status2} {cls_val}"
+        if any(k in combined for k in ['INACTIVE', 'LEFT', 'TC', 'PASSOUT', 'PASSED OUT', 'DELETED']):
             return False
 
         rec_sess = str(row.get('SESSION', row.get('ACADEMIC YEAR', row.get('YEAR', '')))).strip()
