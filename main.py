@@ -100,6 +100,217 @@ def compress_image_under_30kb(src_path, dest_path, max_kb=28):
     except Exception:
         return src_path
 
+# ✂️ [35mm x 45mm PASSPORT PHOTO CROPPER]: फोटो कैप्चर के बाद क्रॉप और <30KB कंप्रेस इंजन
+def open_passport_crop_popup(raw_img_path, final_save_path, on_cropped_callback):
+    from kivy.uix.popup import Popup
+    from kivy.uix.boxlayout import BoxLayout
+    from kivy.uix.floatlayout import FloatLayout
+    from kivy.uix.image import Image
+    from kivy.uix.button import Button
+    from kivy.uix.label import Label
+    from kivy.uix.slider import Slider
+    from kivy.graphics import Color, Line, Rectangle
+
+    if not raw_img_path or not os.path.exists(raw_img_path):
+        return
+
+    is_mob = (kivy_platform != 'win')
+    root_box = BoxLayout(orientation='vertical', padding=dp(10), spacing=dp(8))
+
+    lbl_guide = Label(
+        text='Drag Frame on Face & Adjust Size (35mm x 45mm Passport Ratio)',
+        size_hint_y=None,
+        height=dp(26),
+        font_size=sp(12.5) if is_mob else 13,
+        bold=True,
+        color=(1, 1, 0.7, 1),
+        halign='center'
+    )
+    lbl_guide.bind(size=lbl_guide.setter('text_size'))
+    root_box.add_widget(lbl_guide)
+
+    stage = FloatLayout(size_hint=(1, 1))
+    with stage.canvas.before:
+        Color(0.08, 0.08, 0.08, 1)
+        stage.bg_r = Rectangle(size=stage.size, pos=stage.pos)
+    stage.bind(size=lambda ins, val: setattr(stage.bg_r, 'size', ins.size),
+               pos=lambda ins, val: setattr(stage.bg_r, 'pos', ins.pos))
+
+    img_w = Image(source=raw_img_path, allow_stretch=True, keep_ratio=True, nocache=True,
+                  size_hint=(1, 1), pos_hint={'center_x': 0.5, 'center_y': 0.5})
+    img_w.reload()
+    stage.add_widget(img_w)
+
+    # 35mm x 45mm (7:9 अनुपात) वाला मूवेबल क्रॉप फ्रेम
+    crop_state = {'scale': 0.72, 'cx': 0.5, 'cy': 0.5, 'dragging': False, 'last_x': 0, 'last_y': 0}
+
+    with stage.canvas.after:
+        Color(0.0, 0.95, 0.35, 1)
+        crop_border = Line(rectangle=(0, 0, 100, 128), width=2.2)
+        Color(1, 1, 1, 0.45)
+        grid_v1 = Line(points=[0, 0, 0, 0], width=1)
+        grid_h1 = Line(points=[0, 0, 0, 0], width=1)
+
+    def _get_displayed_image_rect():
+        iw, ih = img_w.norm_image_size
+        if iw <= 0 or ih <= 0:
+            iw, ih = stage.width, stage.height
+        ix = stage.center_x - iw / 2.0
+        iy = stage.center_y - ih / 2.0
+        return ix, iy, iw, ih
+
+    def _update_crop_overlay(*args):
+        ix, iy, iw, ih = _get_displayed_image_rect()
+        ratio = 35.0 / 45.0  # 35mm width / 45mm height
+        max_h = ih * crop_state['scale']
+        max_w = max_h * ratio
+        if max_w > iw * 0.95:
+            max_w = iw * 0.95
+            max_h = max_w / ratio
+
+        cx_px = ix + iw * crop_state['cx']
+        cy_px = iy + ih * crop_state['cy']
+
+        rx = max(ix, min(cx_px - max_w / 2.0, ix + iw - max_w))
+        ry = max(iy, min(cy_px - max_h / 2.0, iy + ih - max_h))
+
+        crop_state['cx'] = (rx + max_w / 2.0 - ix) / max(iw, 1)
+        crop_state['cy'] = (ry + max_h / 2.0 - iy) / max(ih, 1)
+
+        crop_border.rectangle = (rx, ry, max_w, max_h)
+        grid_v1.points = [rx + max_w / 2.0, ry, rx + max_w / 2.0, ry + max_h]
+        grid_h1.points = [rx, ry + max_h * 0.58, rx + max_w, ry + max_h * 0.58]
+
+    def _on_stage_touch_down(ins, touch):
+        if stage.collide_point(*touch.pos):
+            crop_state['dragging'] = True
+            crop_state['last_x'], crop_state['last_y'] = touch.pos
+            return True
+        return False
+
+    def _on_stage_touch_move(ins, touch):
+        if crop_state['dragging']:
+            ix, iy, iw, ih = _get_displayed_image_rect()
+            dx = (touch.x - crop_state['last_x']) / max(iw, 1)
+            dy = (touch.y - crop_state['last_y']) / max(ih, 1)
+            crop_state['cx'] = max(0.05, min(0.95, crop_state['cx'] + dx))
+            crop_state['cy'] = max(0.05, min(0.95, crop_state['cy'] + dy))
+            crop_state['last_x'], crop_state['last_y'] = touch.pos
+            _update_crop_overlay()
+            return True
+        return False
+
+    def _on_stage_touch_up(ins, touch):
+        crop_state['dragging'] = False
+        return False
+
+    stage.bind(size=_update_crop_overlay, pos=_update_crop_overlay)
+    stage.bind(on_touch_down=_on_stage_touch_down, on_touch_move=_on_stage_touch_move, on_touch_up=_on_stage_touch_up)
+    root_box.add_widget(stage)
+
+    # ज़ूम / साइज़ स्लाइडर
+    slider_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(36), spacing=dp(8))
+    slider_row.add_widget(Label(text='Frame Size:', size_hint_x=None, width=dp(85), bold=True, color=(1, 1, 1, 1), font_size=sp(12)))
+    zoom_slider = Slider(min=0.35, max=0.98, value=0.72)
+
+    def _on_slider_val(ins, val):
+        crop_state['scale'] = val
+        _update_crop_overlay()
+
+    zoom_slider.bind(value=_on_slider_val)
+    slider_row.add_widget(zoom_slider)
+    root_box.add_widget(slider_row)
+
+    btn_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(44), spacing=dp(10))
+    btn_crop_ok = Button(text='CROP & SAVE (<30KB)', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(13))
+    btn_crop_cancel = Button(text='CANCEL', background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(13))
+    btn_row.add_widget(btn_crop_ok)
+    btn_row.add_widget(btn_crop_cancel)
+    root_box.add_widget(btn_row)
+
+    pop = Popup(
+        title='Passport Photo Cropper (35mm x 45mm)',
+        content=root_box,
+        size_hint=(0.95, 0.86) if is_mob else (0.56, 0.85),
+        auto_dismiss=False,
+        background='',
+        background_color=(0.12, 0.12, 0.12, 0.98)
+    )
+    btn_crop_cancel.bind(on_press=pop.dismiss)
+
+    def _execute_crop_and_compress(ins):
+        try:
+            ix, iy, iw, ih = _get_displayed_image_rect()
+            rx, ry, rw, rh = crop_border.rectangle
+
+            # सामान्यीकृत क्रॉप निर्देशांक (0.0 से 1.0 के बीच, ऊपर-बाएँ मूल बिंदु के साथ)
+            left_frac = max(0.0, min(1.0, (rx - ix) / max(iw, 1)))
+            right_frac = max(0.0, min(1.0, (rx + rw - ix) / max(iw, 1)))
+            top_frac = max(0.0, min(1.0, 1.0 - ((ry + rh - iy) / max(ih, 1))))
+            bottom_frac = max(0.0, min(1.0, 1.0 - ((ry - iy) / max(ih, 1))))
+
+            cropped_temp = final_save_path + ".raw_crop.jpg"
+            os.makedirs(os.path.dirname(os.path.abspath(final_save_path)), exist_ok=True)
+
+            try:
+                from PIL import Image as PILImage
+                im_pil = PILImage.open(raw_img_path)
+                if im_pil.mode in ("RGBA", "P"):
+                    im_pil = im_pil.convert("RGB")
+                orig_w, orig_h = im_pil.size
+                box = (
+                    int(left_frac * orig_w),
+                    int(top_frac * orig_h),
+                    max(int(right_frac * orig_w), int(left_frac * orig_w) + 10),
+                    max(int(bottom_frac * orig_h), int(top_frac * orig_h) + 10)
+                )
+                im_cropped = im_pil.crop(box)
+                # 35mm x 45mm मानक पासपोर्ट पिक्सेल आयाम (350 x 450)
+                im_cropped = im_cropped.resize((350, 450), PILImage.LANCZOS)
+                im_cropped.save(cropped_temp, format="JPEG", quality=92)
+            except ImportError:
+                if kivy_platform == 'android':
+                    from jnius import autoclass
+                    BitmapFactory = autoclass('android.graphics.BitmapFactory')
+                    Bitmap = autoclass('android.graphics.Bitmap')
+                    FileOutputStream = autoclass('java.io.FileOutputStream')
+                    CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+                    bmp = BitmapFactory.decodeFile(raw_img_path)
+                    if bmp:
+                        ow, oh = bmp.getWidth(), bmp.getHeight()
+                        x1 = max(0, int(left_frac * ow))
+                        y1 = max(0, int(top_frac * oh))
+                        cw = max(10, min(ow - x1, int((right_frac - left_frac) * ow)))
+                        ch = max(10, min(oh - y1, int((bottom_frac - top_frac) * oh)))
+                        sub_bmp = Bitmap.createBitmap(bmp, x1, y1, cw, ch)
+                        scaled_bmp = Bitmap.createScaledBitmap(sub_bmp, 350, 450, True)
+                        fos = FileOutputStream(cropped_temp)
+                        scaled_bmp.compress(CompressFormat.JPEG, 92, fos)
+                        fos.close()
+                else:
+                    shutil.copyfile(raw_img_path, cropped_temp)
+
+            final_compressed = compress_image_under_30kb(cropped_temp, final_save_path, max_kb=28)
+            if os.path.exists(cropped_temp):
+                try:
+                    os.remove(cropped_temp)
+                except Exception:
+                    pass
+
+            pop.dismiss()
+            if on_cropped_callback:
+                on_cropped_callback(final_compressed)
+        except Exception as crop_err:
+            print("Crop Error:", str(crop_err))
+            fallback_p = compress_image_under_30kb(raw_img_path, final_save_path, max_kb=28)
+            pop.dismiss()
+            if on_cropped_callback:
+                on_cropped_callback(fallback_p)
+
+    btn_crop_ok.bind(on_press=_execute_crop_and_compress)
+    pop.open()
+    Clock.schedule_once(_update_crop_overlay, 0.12)
+
 def capture_mobile_camera_safe(save_path, on_success_callback, popup_func):
     try:
         from android.permissions import request_permissions, check_permission, Permission
@@ -132,8 +343,7 @@ def capture_mobile_camera_safe(save_path, on_success_callback, popup_func):
                                         fos = FileOutputStream(temp_cam_file)
                                         bmp.compress(CompressFormat.JPEG, 85, fos)
                                         fos.close()
-                                        final_p = compress_image_under_30kb(temp_cam_file, save_path, max_kb=28)
-                                        Clock.schedule_once(lambda dt: on_success_callback(final_p), 0.1)
+                                        Clock.schedule_once(lambda dt: open_passport_crop_popup(temp_cam_file, save_path, on_success_callback), 0.1)
                                         return
                                 data_uri = intent.getData()
                                 if data_uri is not None:
@@ -146,8 +356,7 @@ def capture_mobile_camera_safe(save_path, on_success_callback, popup_func):
                                             if n <= 0: break
                                             f_out.write(bytes(buf[:n]))
                                     inp.close()
-                                    final_p = compress_image_under_30kb(temp_cam_file, save_path, max_kb=28)
-                                    Clock.schedule_once(lambda dt: on_success_callback(final_p), 0.1)
+                                    Clock.schedule_once(lambda dt: open_passport_crop_popup(temp_cam_file, save_path, on_success_callback), 0.1)
                             except Exception as cap_err:
                                 Clock.schedule_once(lambda dt: popup_func('Camera Save Info', str(cap_err)), 0.1)
 
@@ -513,35 +722,48 @@ def select_multiple_images_cross_platform(title_text, on_files_selected_callback
 import os
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.pdfmetrics import registerFontFamily
 
-# विंडोज़ और Android दोनों के लिए सुरक्षित हिंदी-इंग्लिश फ़ॉन्ट इंजन
+# विंडोज़ और Android दोनों के लिए सुरक्षित हिंदी-इंग्लिश फ़ॉन्ट इंजन (Regular + Bold Family सहित)
 MY_PROJECT_FONT = 'Helvetica-Bold'
+_pdf_hindi_path = ""
 
 if kivy_platform == 'win':
-    GLOBAL_NIRMALA_FONT = os.path.join(os.environ.get('WINDIR', 'C:\\Windows'), 'Fonts', 'Nirmala.ttf')
-    BACKUP_MANGAL_FONT = os.path.join(os.environ.get('WINDIR', 'C:\\Windows'), 'Fonts', 'mangal.ttf')
-
-    if os.path.exists(GLOBAL_NIRMALA_FONT):
-        try:
-            pdfmetrics.registerFont(TTFont('NirmalaHindi', GLOBAL_NIRMALA_FONT))
-            MY_PROJECT_FONT = 'NirmalaHindi'
-        except:
-            MY_PROJECT_FONT = 'Helvetica-Bold'
-    elif os.path.exists(BACKUP_MANGAL_FONT):
-        try:
-            pdfmetrics.registerFont(TTFont('MangalHindi', BACKUP_MANGAL_FONT))
-            MY_PROJECT_FONT = 'MangalHindi'
-        except:
-            MY_PROJECT_FONT = 'Helvetica-Bold'
+    for _fp in [
+        get_exe_safe_path('Nirmala.ttf'),
+        os.path.join(os.environ.get('WINDIR', 'C:\\Windows'), 'Fonts', 'Nirmala.ttf'),
+        os.path.join(os.environ.get('WINDIR', 'C:\\Windows'), 'Fonts', 'mangal.ttf')
+    ]:
+        if os.path.exists(_fp):
+            _pdf_hindi_path = _fp
+            break
 else:
-    # Android के लिए यदि प्रोजेक्ट फ़ोल्डर में Nirmala.ttf रखी है तो उसे लोड करना
-    android_font = get_exe_safe_path('Nirmala.ttf')
-    if os.path.exists(android_font):
-        try:
-            pdfmetrics.registerFont(TTFont('NirmalaHindi', android_font))
-            MY_PROJECT_FONT = 'NirmalaHindi'
-        except:
-            MY_PROJECT_FONT = 'Helvetica-Bold'
+    for _fp in [
+        get_exe_safe_path('Nirmala.ttf'),
+        '/system/fonts/NotoSansDevanagari-Regular.ttf',
+        '/system/fonts/NotoSansDevanagariUI-Regular.ttf',
+        '/system/fonts/DroidSansDevanagari.ttf'
+    ]:
+        if os.path.exists(_fp):
+            _pdf_hindi_path = _fp
+            break
+
+if _pdf_hindi_path:
+    try:
+        pdfmetrics.registerFont(TTFont('NirmalaHindi', _pdf_hindi_path))
+        pdfmetrics.registerFont(TTFont('NirmalaHindi-Bold', _pdf_hindi_path))
+        registerFontFamily(
+            'NirmalaHindi',
+            normal='NirmalaHindi',
+            bold='NirmalaHindi-Bold',
+            italic='NirmalaHindi',
+            boldItalic='NirmalaHindi-Bold'
+        )
+        MY_PROJECT_FONT = 'NirmalaHindi'
+    except Exception as _f_err:
+        print("PDF Hindi Font Error:", str(_f_err))
+        MY_PROJECT_FONT = 'Helvetica-Bold'
+
 # =========================================================================
 from datetime import datetime
 from kivy.app import App
@@ -1241,12 +1463,32 @@ class LoginScreen(Screen):
                     kept_u = [dict(r) for _, r in df_u_old.iterrows() if str(r.get('UDISE', '')).strip() != ud]
                     pd.concat([pd.DataFrame(kept_u, columns=df_u_old.columns), df_u_new], ignore_index=True).to_excel(self.UDISE_CACHE_FILE, index=False)
 
-                self.username.text = mb; self.password.text = ''
+                self.username.text = mb
+                self.password.text = pw
                 if final_user_photo and os.path.exists(final_user_photo):
-                    self.login_user_photo.source = final_user_photo; self.login_user_photo.reload()
+                    self.login_user_photo.source = final_user_photo
+                    self.login_user_photo.reload()
                 self.lbl_welcome_user.text = f"WELCOME, {nm.upper()}"
+
+                # Sign Up के बाद लॉगिन को स्थायी रूप से Remember करें
+                try:
+                    import json
+                    rem_data = {
+                        'Name': nm.upper(),
+                        'Mobile': mb,
+                        'Password': pw,
+                        'Email': em.lower(),
+                        'UDISE': ud,
+                        'School Name': sc_nm.upper(),
+                        'Photo': final_user_photo
+                    }
+                    with open(os.path.join(DATA_DIR, 'Remembered_Login.json'), 'w', encoding='utf-8') as f_rem:
+                        json.dump(rem_data, f_rem)
+                except Exception:
+                    pass
+
                 pop_reg.dismiss()
-                self._msg_popup('Account Verified & Created', f'Welcome {nm}!\nMobile {mb} verified successfully.\nYou can now login with Password or OTP.')
+                self._msg_popup('Account Verified & Created', f'Welcome {nm}!\nMobile {mb} verified & remembered.\nClick SIGN IN to open Dashboard.')
             except Exception as ex:
                 self._msg_popup('Save Error', f'Could not save account: {str(ex)}')
 
@@ -1304,10 +1546,14 @@ class LoginScreen(Screen):
             if u_pic and u_pic.lower() != 'nan' and os.path.exists(u_pic):
                 self.login_user_photo.source = u_pic; self.login_user_photo.reload()
             App.get_running_app().logged_in_user = self._login_otp_user_row
-            pop_otp.dismiss(); self.manager.current = 'dashboard'
+            self._save_remembered_session(self._login_otp_user_row)
+            pop_otp.dismiss()
+            if not self.manager.has_screen('dashboard'):
+                self.manager.add_widget(DashboardScreen(name='dashboard'))
+            self.manager.current = 'dashboard'
 
         btn_send.bind(on_press=_send_login_otp); btn_verify.bind(on_press=_verify_login_otp); pop_otp.open()
-    
+
     def open_forgot_password_popup(self, instance):
         is_mob = (kivy_platform != 'win')
         pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(10))
@@ -1382,6 +1628,17 @@ class LoginScreen(Screen):
 
         btn_send_otp.bind(on_press=send_otp_action); btn_reset.bind(on_press=reset_password_action); pop_fp.open()
 
+    def _save_remembered_session(self, user_dict, raw_pass=""):
+        try:
+            import json
+            data_to_save = dict(user_dict)
+            if raw_pass:
+                data_to_save['Password'] = raw_pass
+            with open(os.path.join(DATA_DIR, 'Remembered_Login.json'), 'w', encoding='utf-8') as f_rem:
+                json.dump(data_to_save, f_rem)
+        except Exception:
+            pass
+
     def validate(self, instance):
         u_in, p_in = self.username.text.strip(), self.password.text.strip()
         if not u_in or not p_in:
@@ -1395,6 +1652,8 @@ class LoginScreen(Screen):
                 'Name': 'Admin',
                 'Photo': admin_pic if os.path.exists(admin_pic) else ''
             }
+            if not self.manager.has_screen('dashboard'):
+                self.manager.add_widget(DashboardScreen(name='dashboard'))
             self.manager.current = 'dashboard'
             return
 
@@ -1407,6 +1666,8 @@ class LoginScreen(Screen):
                         if u_pic and u_pic.lower() != 'nan' and os.path.exists(u_pic):
                             self.login_user_photo.source = u_pic; self.login_user_photo.reload()
                         App.get_running_app().logged_in_user = dict(r)
+                        if not self.manager.has_screen('dashboard'):
+                            self.manager.add_widget(DashboardScreen(name='dashboard'))
                         self.manager.current = 'dashboard'; return
             except Exception: pass
         self._msg_popup('Login Failed', 'Invalid Mobile Number or Password! Use Sign Up or Login via OTP.')
@@ -1498,6 +1759,8 @@ class DashboardScreen(Screen):
         self.show_welcome()
         Window.unbind(on_key_down=self.on_keyboard_down) if hasattr(Window, 'on_key_down') else None
         Window.bind(on_key_down=self.on_keyboard_down)
+        Clock.schedule_once(lambda dt: self.trigger_silent_auto_pull_from_drive(), 3.0)
+        Clock.schedule_interval(self.trigger_silent_auto_pull_from_drive, 30.0)
 
     def on_pre_enter(self, *args):
         u_info = getattr(App.get_running_app(), 'logged_in_user', None)
@@ -1516,16 +1779,24 @@ class DashboardScreen(Screen):
 
     def logout_user_action(self):
         App.get_running_app().logged_in_user = None
+        rem_file = os.path.join(DATA_DIR, 'Remembered_Login.json')
+        if os.path.exists(rem_file):
+            try:
+                os.remove(rem_file)
+            except Exception:
+                pass
         if not self.manager.has_screen('login'):
             self.manager.add_widget(LoginScreen(name='login'))
         self.manager.current = 'login'
 
     def popup(self, title, msg):
-        # जब भी कोई डेटा Save/Update/Issue/Delete हो, तो पीछे से Download फ़ोल्डर में ऑटो-बैकअप करें
+        # जब भी कोई डेटा Save/Update/Issue/Delete हो, तो पीछे से Download फ़ोल्डर और Google Drive में ऑटो-बैकअप करें
         if any(w in str(title).lower() for w in ['success', 'saved', 'issued', 'updated', 'purged', 'deleted']):
             try:
                 if hasattr(self, 'sync_all_to_public_download_folder'):
                     self.sync_all_to_public_download_folder(silent=True)
+                if hasattr(self, 'trigger_silent_auto_push_to_drive'):
+                    self.trigger_silent_auto_push_to_drive()
             except Exception:
                 pass
 
@@ -1581,6 +1852,16 @@ class DashboardScreen(Screen):
             image_popup = Popup(title=f"🔍 {title_text} - FULL VIEW", content=popup_layout, size_hint=(0.94, 0.82) if is_mob else (0.85, 0.85), auto_dismiss=True)
             close_btn.bind(on_release=image_popup.dismiss)
             image_popup.open()
+        
+        def _get_fast_home_thumb(orig_path):
+            if not orig_path or not os.path.exists(orig_path):
+                return orig_path
+            thumb_dir = os.path.join(DATA_DIR, 'home_thumbs')
+            os.makedirs(thumb_dir, exist_ok=True)
+            thumb_p = os.path.join(thumb_dir, f"thumb_{os.path.basename(orig_path)}")
+            if os.path.exists(thumb_p) and os.path.getmtime(thumb_p) >= os.path.getmtime(orig_path):
+                return thumb_p
+            return compress_image_under_30kb(orig_path, thumb_p, max_kb=25)
 
         def build_visual_card(img_name, cap_title, sub_text):
             card = BoxLayout(orientation='vertical', spacing=3, padding=5, size_hint_x=None if is_mob else 1, width=dp(165) if is_mob else 150)
@@ -1591,8 +1872,9 @@ class DashboardScreen(Screen):
             
             resolved_photo_path = get_exe_safe_path(img_name)
             if os.path.exists(resolved_photo_path):
-                img_widget = ClickableImage(source=resolved_photo_path, allow_stretch=True, keep_ratio=False, size_hint=(1, 0.68))
-                img_widget.bind(on_release=lambda instance: open_image_zoom_popup(resolved_photo_path, cap_title))
+                fast_thumb_p = _get_fast_home_thumb(resolved_photo_path)
+                img_widget = ClickableImage(source=fast_thumb_p, allow_stretch=True, keep_ratio=False, size_hint=(1, 0.68))
+                img_widget.bind(on_release=lambda instance, hd_p=resolved_photo_path: open_image_zoom_popup(hd_p, cap_title))
                 card.add_widget(img_widget)
             else:
                 card.add_widget(Label(text="📸\n[Image Box]", color=(0.5, 0.5, 0.5, 1), font_size=sp(11) if is_mob else 11, halign='center', size_hint=(1, 0.68)))
@@ -1619,7 +1901,7 @@ class DashboardScreen(Screen):
             return row_box
 
         if is_mob:
-            outer_scroll = ScrollView(do_scroll_x=False, do_scroll_y=True)
+            outer_scroll = ScrollView(do_scroll_x=False, do_scroll_y=True, scroll_wheel_distance=dp(65), smooth_scroll_end=10)
             split_master_box = BoxLayout(orientation='vertical', spacing=dp(12), padding=dp(8), size_hint_y=None)
             split_master_box.bind(minimum_height=split_master_box.setter('height'))
             left_panel = BoxLayout(orientation='vertical', spacing=dp(8), size_hint=(1, None))
@@ -1631,7 +1913,81 @@ class DashboardScreen(Screen):
         lbl_wel = Label(text="Welcome to Primary School Panauta", font_size=sp(17) if is_mob else 24, bold=True, color=(0.05, 0.2, 0.4, 1), size_hint_y=None, height=dp(32) if is_mob else 32, halign='left', valign='middle')
         lbl_wel.bind(size=lbl_wel.setter('text_size'))
         left_panel.add_widget(lbl_wel)
-        
+
+        # 📊 [LIVE INSPECTION AT-A-GLANCE STRIP + TODAY'S ATTENDANCE & MDM]
+        insp_stats = self._compute_live_inspection_stats()
+        insp_bar = BoxLayout(
+            orientation='vertical' if is_mob else 'horizontal',
+            size_hint_y=None,
+            height=dp(140) if is_mob else 78,
+            padding=(dp(8), dp(6)) if is_mob else (10, 6),
+            spacing=dp(6) if is_mob else 10
+        )
+        with insp_bar.canvas.before:
+            Color(0.04, 0.25, 0.45, 1)
+            insp_bar.bg_r = Rectangle(size=insp_bar.size, pos=insp_bar.pos)
+        insp_bar.bind(
+            size=lambda ins, val: setattr(insp_bar.bg_r, 'size', ins.size),
+            pos=lambda ins, val: setattr(insp_bar.bg_r, 'pos', ins.pos)
+        )
+
+        stats_txt = (
+            f"ENROLLMENT: {insp_stats['total']} (Boys: {insp_stats['boys']} | Girls: {insp_stats['girls']})   •   "
+            f"STAFF: {insp_stats['staff']}   •   SMC: {insp_stats['smc']}\n"
+            f"TODAY ({insp_stats['today_date']}):  PRESENT: {insp_stats['today_present']}/{insp_stats['total']} "
+            f"(Boys: {insp_stats['today_boys']} | Girls: {insp_stats['today_girls']})   •   MDM: {insp_stats['today_mdm']} [{insp_stats['today_menu']}]\n"
+            f"DBT RECEIVED: {insp_stats['dbt_done']}/{insp_stats['total']}   •   "
+            f"NO AADHAAR: {insp_stats['no_adh']}   •   NO APAAR: {insp_stats['no_apr']}"
+        )
+        lbl_insp = Label(
+            text=stats_txt,
+            font_size=sp(10.8) if is_mob else 11.2,
+            bold=True,
+            color=(1, 0.95, 0.75, 1),
+            halign='left',
+            valign='middle',
+            size_hint_x=1 if is_mob else 0.62
+        )
+        lbl_insp.bind(size=lbl_insp.setter('text_size'))
+        insp_bar.add_widget(lbl_insp)
+
+        quick_act_row = BoxLayout(
+            orientation='horizontal',
+            size_hint=(1, None) if is_mob else (0.38, 1),
+            height=dp(38) if is_mob else 46,
+            spacing=dp(5)
+        )
+        btn_today_att = Button(
+            text='📷 TODAY ATT.',
+            background_normal='',
+            background_color=(0.08, 0.45, 0.78, 1),
+            bold=True,
+            font_size=sp(10.5) if is_mob else 10.5
+        )
+        btn_insp_pdf = Button(
+            text='🖨️ INSP. PDF',
+            background_normal='',
+            background_color=(0.85, 0.45, 0.0, 1),
+            bold=True,
+            font_size=sp(10.5) if is_mob else 10.5
+        )
+        btn_wa_alert = Button(
+            text='💬 WHATSAPP',
+            background_normal='',
+            background_color=(0.05, 0.60, 0.25, 1),
+            bold=True,
+            font_size=sp(10.5) if is_mob else 10.5
+        )
+        btn_today_att.bind(on_press=lambda x: self.open_today_daily_attendance_scanner())
+        btn_insp_pdf.bind(on_press=lambda x: self.generate_inspection_summary_pdf())
+        btn_wa_alert.bind(on_press=lambda x: self.open_whatsapp_parent_alert_popup())
+        quick_act_row.add_widget(btn_today_att)
+        quick_act_row.add_widget(btn_insp_pdf)
+        quick_act_row.add_widget(btn_wa_alert)
+        insp_bar.add_widget(quick_act_row)
+
+        left_panel.add_widget(insp_bar)
+
         school_activities = [
             ('smart_class.jpg', 'SMART CLASS', 'Use of ICT'),
             ('sports_day.jpg', 'Republic Day Program', 'Cultural Program'),
@@ -1832,12 +2188,9 @@ class DashboardScreen(Screen):
             t = marquee_lbl.text
             if len(t) > 1:
                 marquee_lbl.text = t[1:] + t[0]
-            if notices_grid.height > notices_scroll.height:
-                nxt = notices_scroll.scroll_y - 0.008
-                notices_scroll.scroll_y = 1.0 if nxt <= 0 else nxt
 
-        self._bulletin_marquee_ev = Clock.schedule_interval(_tick_marquee, 0.16)
-        
+        self._bulletin_marquee_ev = Clock.schedule_interval(_tick_marquee, 0.35)
+
         split_master_box.add_widget(right_bulletin_panel)
         if is_mob:
             outer_scroll.add_widget(split_master_box)
@@ -1847,6 +2200,548 @@ class DashboardScreen(Screen):
             self._cached_welcome_view = split_master_box
             self.content_area.add_widget(split_master_box)
 
+    # 📷 🔴🔵 [TODAY'S DAILY ATTENDANCE SCANNER]: Red Ink = Girls, Blue Ink = Boys
+    def open_today_daily_attendance_scanner(self):
+        from datetime import datetime
+        now = datetime.today()
+        today_str = now.strftime('%d-%m-%Y')
+        is_mob = (kivy_platform != 'win')
+
+        api_cfg_file = os.path.join(DATA_DIR, 'Gemini_API_Config.txt')
+        saved_key = ''
+        if os.path.exists(api_cfg_file):
+            try:
+                with open(api_cfg_file, 'r', encoding='utf-8') as fk:
+                    saved_key = fk.read().strip()
+            except Exception:
+                pass
+
+        self._today_att_pages = []
+        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 18, spacing=dp(9))
+        lbl_i = Label(
+            text=f"Today's Live Attendance ({today_str}):\nCapture photos of Class 1 to 5 registers together.\nAI detects RED ink = Girls & BLUE ink = Boys automatically!",
+            color=(1, 1, 1, 1),
+            font_size=sp(12.5),
+            size_hint_y=None,
+            height=dp(58),
+            halign='left'
+        )
+        lbl_i.bind(size=lbl_i.setter('text_size'))
+        pl.add_widget(lbl_i)
+
+        in_key = CustomText(text=saved_key, hint_text='Paste Gemini API Key', password=True, multiline=False, size_hint_y=None, height=dp(42))
+        pl.add_widget(in_key)
+
+        row_add = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
+        btn_cam = Button(text='📷 + CAPTURE REGISTER', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12))
+        btn_gal = Button(text='🖼️ + GALLERY PAGES', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(12))
+        row_add.add_widget(btn_cam); row_add.add_widget(btn_gal)
+        pl.add_widget(row_add)
+
+        st_lbl = Label(text='Register Pages Added: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(13), size_hint_y=None, height=dp(26))
+        pl.add_widget(st_lbl)
+
+        row_act = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
+        btn_go = Button(text='🚀 COUNT & UPDATE TODAY LIVE', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.35, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12))
+        row_act.add_widget(btn_go); row_act.add_widget(btn_cls)
+        pl.add_widget(row_act)
+
+        pop = Popup(title="Today's Live Attendance (Red=Girls, Blue=Boys)", content=pl, size_hint=(0.94, 0.65) if is_mob else (0.54, 0.54), auto_dismiss=False, background='', background_color=(0.14, 0.14, 0.14, 0.98))
+        btn_cls.bind(on_press=pop.dismiss)
+
+        def _add_pgs(plist):
+            if isinstance(plist, str): plist = [plist]
+            for p in plist:
+                if p and os.path.exists(p) and p not in self._today_att_pages:
+                    self._today_att_pages.append(p)
+            st_lbl.text = f'Register Pages Added: {len(self._today_att_pages)}'
+
+        def _cam_capture_today(x):
+            import random
+            tmp_p = os.path.join(DATA_DIR, f'today_att_{len(self._today_att_pages)+1}_{random.randint(100,999)}.jpg')
+            if kivy_platform == 'win':
+                select_multiple_images_cross_platform("Select Today's Register Pages", _add_pgs)
+            else:
+                try:
+                    from jnius import autoclass
+                    from android import activity
+                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                    Intent = autoclass('android.content.Intent')
+                    MediaStore = autoclass('android.provider.MediaStore')
+                    FileOutputStream = autoclass('java.io.FileOutputStream')
+                    CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+
+                    def _on_res(req_c, res_c, intent):
+                        if req_c == 9012:
+                            try: activity.unbind(on_activity_result=_on_res)
+                            except Exception: pass
+                            if res_c == -1 and intent is not None:
+                                try:
+                                    ext_b = intent.getExtras()
+                                    if ext_b is not None and ext_b.get("data") is not None:
+                                        fos = FileOutputStream(tmp_p)
+                                        ext_b.get("data").compress(CompressFormat.JPEG, 92, fos)
+                                        fos.close()
+                                        Clock.schedule_once(lambda dt: _add_pgs([tmp_p]), 0.1)
+                                        return
+                                    d_uri = intent.getData()
+                                    if d_uri is not None:
+                                        res_obj = PythonActivity.mActivity.getContentResolver()
+                                        inp = res_obj.openInputStream(d_uri)
+                                        with open(tmp_p, "wb") as fo:
+                                            buf = bytearray(8192)
+                                            while True:
+                                                n = inp.read(buf)
+                                                if n <= 0: break
+                                                fo.write(bytes(buf[:n]))
+                                        inp.close()
+                                        Clock.schedule_once(lambda dt: _add_pgs([tmp_p]), 0.1)
+                                except Exception as ce:
+                                    print("Today Att Cam Log:", str(ce))
+
+                    activity.bind(on_activity_result=_on_res)
+                    PythonActivity.mActivity.startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), 9012)
+                except Exception as err:
+                    self.popup('Camera Error', str(err))
+
+        btn_cam.bind(on_press=_cam_capture_today)
+        btn_gal.bind(on_press=lambda x: select_multiple_images_cross_platform("Select Today's Register Pages", _add_pgs))
+
+        def _process_today_registers(x):
+            api_key = in_key.text.strip()
+            if not api_key or not self._today_att_pages:
+                self.popup('Alert', 'Please enter API Key and add at least 1 register page photo!'); return
+            try:
+                with open(api_cfg_file, 'w', encoding='utf-8') as fk: fk.write(api_key)
+            except Exception: pass
+
+            st_lbl.text = '⏳ Counting Boys (Blue) & Girls (Red) for today...'
+            btn_go.disabled = True
+            pages_cp = list(self._today_att_pages)
+            day_num = now.day
+
+            def _bg_count():
+                try:
+                    import base64, json, ssl, urllib.request
+                    prompt_t = (
+                        f"You are analyzing {len(pages_cp)} photo(s) of Indian primary school attendance registers for date {today_str} (Day column {day_num}). "
+                        "CRITICAL RULE: In these registers, GIRLS' names are written in RED ink, and BOYS' names are written in BLUE/BLACK ink. "
+                        f"Look ONLY at the attendance column for day {day_num} (or the latest marked date column on the right). "
+                        "Group the counts by Class (Class 1, Class 2, Class 3, Class 4, Class 5) visible on each page. "
+                        "For each class found, count how many RED-ink rows (Girls) are marked Present (P or ✓) and how many BLUE-ink rows (Boys) are marked Present (P or ✓). "
+                        "Return ONLY a valid JSON array: [{\"class\": \"Class 1\", \"boys_present\": 10, \"girls_present\": 12}]. No markdown."
+                    )
+                    parts = [{"text": prompt_t}]
+                    for p_im in pages_cp:
+                        with open(p_im, 'rb') as fi:
+                            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
+
+                    url = f"https://googleapis.com{api_key}"
+                    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
+                    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
+                        raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
+                    if raw_t.startswith('```'): raw_t = raw_t.strip('`').replace('json', '', 1).strip()
+                    cls_counts = json.loads(raw_t)
+
+                    def _save_today_ui(dt):
+                        DAILY_ATT_DB = 'Daily_Attendance_Log.xlsx'
+                        new_rows = []
+                        tot_b, tot_g = 0, 0
+                        for item in cls_counts:
+                            c_nm = str(item.get('class', 'Class 1')).strip()
+                            bp = int(float(item.get('boys_present', 0)))
+                            gp = int(float(item.get('girls_present', 0)))
+                            tot_b += bp
+                            tot_g += gp
+                            new_rows.append({
+                                'Date': today_str, 'Class': c_nm,
+                                'Boys Present': bp, 'Girls Present': gp, 'Total Present': bp + gp
+                            })
+
+                        if new_rows:
+                            df_n = pd.DataFrame(new_rows)
+                            if not os.path.exists(DAILY_ATT_DB):
+                                df_n.to_excel(DAILY_ATT_DB, index=False)
+                            else:
+                                df_o = pd.read_excel(DAILY_ATT_DB, dtype=str)
+                                kept = [dict(ro) for _, ro in df_o.iterrows() if str(ro.get('Date', '')).strip() != today_str]
+                                pd.concat([pd.DataFrame(kept, columns=df_o.columns), df_n], ignore_index=True).to_excel(DAILY_ATT_DB, index=False)
+
+                        btn_go.disabled = False
+                        pop.dismiss()
+                        self.show_welcome(force_reload=True)
+                        self.popup('Today Attendance Live!', f"✅ Date: {today_str}\nBoys Present (Blue): {tot_b}\nGirls Present (Red): {tot_g}\nTotal Present: {tot_b + tot_g}")
+
+                    Clock.schedule_once(_save_today_ui, 0)
+                except Exception as ex:
+                    err_s = str(ex)
+                    Clock.schedule_once(lambda dt: [setattr(btn_go, 'disabled', False), self.popup('Scan Error', err_s)], 0)
+
+            import threading
+            threading.Thread(target=_bg_count, daemon=True).start()
+
+        btn_go.bind(on_press=_process_today_registers)
+        pop.open()
+
+# 📊 [LIVE INSPECTION STATS ENGINE + TODAY'S ATTENDANCE & MDM + PDF]
+    def _compute_live_inspection_stats(self):
+        from datetime import datetime
+        now = datetime.today()
+        curr_yr = now.year if now.month >= 4 else (now.year - 1)
+        curr_sess = f"{curr_yr}-{curr_yr+1}"
+        today_dt_str = now.strftime('%d-%m-%Y')
+
+        menu_chart_map = {
+            0: 'Roti + Sabzi + Fruits',
+            1: 'Rice + Daal',
+            2: 'Tahri + Milk',
+            3: 'Roti + Sabzi',
+            4: 'Tahri',
+            5: 'Rice + Daal',
+            6: 'Sunday Holiday'
+        }
+        today_menu_str = menu_chart_map.get(now.weekday(), 'Regular MDM Menu')
+
+        stats = {
+            'session': curr_sess, 'today_date': today_dt_str, 'today_menu': today_menu_str,
+            'today_present': 0, 'today_boys': 0, 'today_girls': 0, 'today_mdm': 0,
+            'total': 0, 'boys': 0, 'girls': 0,
+            'no_adh': 0, 'no_apr': 0, 'dbt_done': 0, 'staff': 0, 'smc': 0,
+            'class_wise': {f'Class {i}': {'boys': 0, 'girls': 0, 'total': 0, 'pres_b': 0, 'pres_g': 0, 'pres_t': 0} for i in range(1, 6)}
+        }
+
+        tc_srs = self._get_tc_issued_sr_set() if hasattr(self, '_get_tc_issued_sr_set') else set()
+        if os.path.exists(EXCEL_FILE):
+            try:
+                all_st = self._get_fast_excel_records(EXCEL_FILE)
+                for r in all_st:
+                    nm = str(r.get('NAME', '')).strip()
+                    if not nm or nm.lower() in ['nan', 'none']:
+                        continue
+                    if hasattr(self, '_is_student_active_in_session') and not self._is_student_active_in_session(r, curr_sess, tc_srs):
+                        continue
+
+                    stats['total'] += 1
+                    gen = str(r.get('GENDER', '')).strip().lower()
+                    is_girl = any(g in gen for g in ['girl', 'female', 'f'])
+                    if is_girl:
+                        stats['girls'] += 1
+                    else:
+                        stats['boys'] += 1
+
+                    c_num = ''.join(filter(str.isdigit, str(r.get('CLASS', ''))))
+                    c_key = f"Class {c_num}" if c_num in ['1', '2', '3', '4', '5'] else ''
+                    if c_key:
+                        stats['class_wise'][c_key]['total'] += 1
+                        if is_girl:
+                            stats['class_wise'][c_key]['girls'] += 1
+                        else:
+                            stats['class_wise'][c_key]['boys'] += 1
+
+                    adh = ''.join(filter(str.isdigit, str(r.get('ST Aadhaar NO', '')).split('.')[0]))
+                    if len(adh) != 12:
+                        stats['no_adh'] += 1
+                    apr = ''.join(filter(str.isdigit, str(r.get('APAAR ID', '')).split('.')[0]))
+                    if len(apr) != 12:
+                        stats['no_apr'] += 1
+            except Exception:
+                pass
+
+        # 1. Daily_Attendance_Log.xlsx से आज की Boys (Blue) और Girls (Red) उपस्थिति पढ़ना
+        if os.path.exists('Daily_Attendance_Log.xlsx'):
+            try:
+                df_da = pd.read_excel('Daily_Attendance_Log.xlsx', dtype=str)
+                b_sum, g_sum = 0, 0
+                for _, rda in df_da.iterrows():
+                    if str(rda.get('Date', '')).strip() == today_dt_str:
+                        bp_v = int(float(str(rda.get('Boys Present', 0)).strip() or 0))
+                        gp_v = int(float(str(rda.get('Girls Present', 0)).strip() or 0))
+                        b_sum += bp_v
+                        g_sum += gp_v
+                        c_n = ''.join(filter(str.isdigit, str(rda.get('Class', ''))))
+                        ck = f"Class {c_n}" if c_n in ['1', '2', '3', '4', '5'] else ''
+                        if ck:
+                            stats['class_wise'][ck]['pres_b'] = bp_v
+                            stats['class_wise'][ck]['pres_g'] = gp_v
+                            stats['class_wise'][ck]['pres_t'] = bp_v + gp_v
+                if (b_sum + g_sum) > 0:
+                    stats['today_boys'] = b_sum
+                    stats['today_girls'] = g_sum
+                    stats['today_present'] = b_sum + g_sum
+                    stats['today_mdm'] = b_sum + g_sum
+            except Exception:
+                pass
+
+        # 2. MDM_Database.xlsx से आज के MDM लाभार्थी अपडेट करना
+        if os.path.exists('MDM_Database.xlsx'):
+            try:
+                df_m = pd.read_excel('MDM_Database.xlsx', dtype=str)
+                curr_my = f"{now.strftime('%B')}-{now.year}".lower()
+                today_d = str(now.day)
+                for _, rm in df_m.iterrows():
+                    my_v = str(rm.get('Month-Year', '')).strip().lower()
+                    d_v = str(rm.get('Date', '')).split('.')[0].strip()
+                    opt_v = str(rm.get('MDM Opted', '')).strip()
+                    if my_v == curr_my and d_v == today_d and opt_v and opt_v.upper() not in ['HOLIDAY', 'NAN', 'NONE', '0', '']:
+                        mo_s = opt_v.split('.')[0].strip()
+                        if mo_s.isdigit():
+                            stats['today_mdm'] = int(mo_s)
+                        if stats['today_present'] == 0:
+                            tp_s = str(rm.get('Total Present', '0')).split('.')[0].strip()
+                            if tp_s.isdigit():
+                                stats['today_present'] = int(tp_s)
+            except Exception:
+                pass
+
+        if os.path.exists('DBT_Database.xlsx'):
+            try:
+                df_d = pd.read_excel('DBT_Database.xlsx', dtype=str)
+                for _, rd in df_d.iterrows():
+                    if str(rd.get('Year', '')).strip() == str(curr_yr):
+                        st_p = str(rd.get('Payment Status', '')).lower()
+                        if any(k in st_p for k in ['success', 'received']):
+                            stats['dbt_done'] += 1
+            except Exception:
+                pass
+
+        if os.path.exists('Staff_Database.xlsx'):
+            try:
+                df_s = pd.read_excel('Staff_Database.xlsx', dtype=str)
+                stats['staff'] = sum(1 for _, rs in df_s.iterrows() if str(rs.get("TEACHER'S NAME", '')).strip().lower() not in ['', 'nan', 'none'])
+            except Exception:
+                pass
+
+        if os.path.exists('SMC_Members_Database.xlsx'):
+            try:
+                df_smc = pd.read_excel('SMC_Members_Database.xlsx', dtype=str)
+                stats['smc'] = sum(1 for _, rm in df_smc.iterrows() if str(rm.get('Member Name', '')).strip().lower() not in ['', 'nan', 'none'])
+            except Exception:
+                pass
+
+        return stats
+
+    def generate_inspection_summary_pdf(self):
+        from datetime import datetime
+        from reportlab.lib.pagesizes import A4
+        from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib import colors
+
+        st = self._compute_live_inspection_stats()
+        today_str = datetime.today().strftime('%d-%m-%Y')
+        out_pdf = f"School_Inspection_Summary_{today_str.replace('-', '_')}.pdf"
+
+        try:
+            doc = SimpleDocTemplate(out_pdf, pagesize=A4, rightMargin=18, leftMargin=18, topMargin=18, bottomMargin=18)
+            story = []
+
+            NAVY = colors.HexColor("#0A3663")
+            LIGHT_BG = colors.HexColor("#F2F7FB")
+            h1 = ParagraphStyle('IH1', fontName='Helvetica-Bold', fontSize=16, leading=20, textColor=NAVY, alignment=1)
+            h2 = ParagraphStyle('IH2', fontName='Helvetica-Bold', fontSize=10, leading=14, textColor=colors.black, alignment=1)
+            th = ParagraphStyle('ITH', fontName='Helvetica-Bold', fontSize=8.5, leading=10.5, textColor=colors.white, alignment=1)
+            tdb = ParagraphStyle('ITDB', fontName='Helvetica-Bold', fontSize=9, leading=11.5, textColor=colors.black, alignment=1)
+            tdn = ParagraphStyle('ITDN', fontName='Helvetica', fontSize=9, leading=11.5, textColor=colors.black, alignment=1)
+
+            story.append(Spacer(1, 8))
+            story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA, WAZIRGANJ (BUDAUN)</b>", h1))
+            story.append(Paragraph(f"<b>SCHOOL INSPECTION AT-A-GLANCE REPORT  •  UDISE: 09191204201  •  DATE: {today_str}</b>", h2))
+            story.append(Spacer(1, 14))
+
+            # 1. Class-Wise Enrollment & Today's Boys/Girls Attendance Table
+            cls_rows = [[
+                Paragraph("<b>CLASS</b>", th),
+                Paragraph("<b>ENR. BOYS</b>", th),
+                Paragraph("<b>ENR. GIRLS</b>", th),
+                Paragraph("<b>TOTAL ENR.</b>", th),
+                Paragraph("<b>PRES. BOYS</b>", th),
+                Paragraph("<b>PRES. GIRLS</b>", th),
+                Paragraph("<b>TOTAL PRES.</b>", th)
+            ]]
+            for c_name in ['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5']:
+                cd = st['class_wise'][c_name]
+                cls_rows.append([
+                    Paragraph(c_name.upper(), tdb),
+                    Paragraph(str(cd['boys']), tdn),
+                    Paragraph(str(cd['girls']), tdn),
+                    Paragraph(str(cd['total']), tdb),
+                    Paragraph(str(cd['pres_b']), tdn),
+                    Paragraph(str(cd['pres_g']), tdn),
+                    Paragraph(str(cd['pres_t']), tdb)
+                ])
+            cls_rows.append([
+                Paragraph("<b>GRAND TOTAL</b>", tdb),
+                Paragraph(f"<b>{st['boys']}</b>", tdb),
+                Paragraph(f"<b>{st['girls']}</b>", tdb),
+                Paragraph(f"<b>{st['total']}</b>", tdb),
+                Paragraph(f"<b>{st['today_boys']}</b>", tdb),
+                Paragraph(f"<b>{st['today_girls']}</b>", tdb),
+                Paragraph(f"<b>{st['today_present']}</b>", tdb)
+            ])
+
+            t_enr = Table(cls_rows, colWidths=[95, 76, 76, 80, 76, 76, 80])
+            t_enr.setStyle(TableStyle([
+                ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
+                ('BACKGROUND', (0, 0), (-1, 0), NAVY),
+                ('BACKGROUND', (0, -1), (-1, -1), LIGHT_BG),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('TOPPADDING', (0, 0), (-1, -1), 6),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 6)
+            ]))
+            story.append(t_enr)
+            story.append(Spacer(1, 16))
+
+            # 2. Key Compliance, Today's Attendance & MDM Beneficiaries Summary
+            att_perc = f"{(st['today_present'] / st['total'] * 100):.1f}%" if st['total'] > 0 else "0.0%"
+            comp_rows = [
+                [Paragraph("<b>INDICATOR / COMPLIANCE HEAD</b>", th), Paragraph("<b>CURRENT STATUS</b>", th)],
+                [Paragraph(f"Today's Student Attendance ({today_str})", tdn), Paragraph(f"{st['today_present']} / {st['total']} Present (Boys: {st['today_boys']}, Girls: {st['today_girls']}) [{att_perc}]", tdb)],
+                [Paragraph(f"Today's MDM Beneficiaries ({st['today_menu']})", tdn), Paragraph(f"{st['today_mdm']} Students Fed", tdb)],
+                [Paragraph("Posted Teaching Staff (EHRMS Registered)", tdn), Paragraph(f"{st['staff']} Teachers", tdb)],
+                [Paragraph("Constituted SMC Members", tdn), Paragraph(f"{st['smc']} Members", tdb)],
+                [Paragraph(f"DBT Payment Received ({st['session']})", tdn), Paragraph(f"{st['dbt_done']} / {st['total']} Students", tdb)],
+                [Paragraph("Students Pending Aadhaar Verification", tdn), Paragraph(f"{st['no_adh']} Students", tdb)],
+                [Paragraph("Students Pending APAAR ID Generation", tdn), Paragraph(f"{st['no_apr']} Students", tdb)]
+            ]
+            t_comp = Table(comp_rows, colWidths=[310, 249])
+            t_comp.setStyle(TableStyle([
+                ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
+                ('BACKGROUND', (0, 0), (-1, 0), NAVY),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('TOPPADDING', (0, 0), (-1, -1), 6),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 6)
+            ]))
+            story.append(t_comp)
+            story.append(Spacer(1, 45))
+
+            t_sig = Table(
+                [
+                    [Paragraph("________________________", tdb), Paragraph("________________________", tdb)],
+                    [Paragraph("INSPECTING OFFICER SIGN", tdb), Paragraph("HEADMASTER SEAL & SIGNATURE", tdb)]
+                ],
+                colWidths=[279.5, 279.5]
+            )
+            t_sig.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
+            story.append(t_sig)
+
+            def _bg_insp(canvas, document):
+                canvas.saveState()
+                if os.path.exists(get_exe_safe_path("basic.png")):
+                    canvas.drawImage(get_exe_safe_path("basic.png"), 18, 786, width=42, height=40, mask='auto')
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.drawImage(logo_p, 535, 786, width=42, height=40, mask='auto')
+                    canvas.saveState()
+                    canvas.setFillAlpha(0.04)
+                    canvas.drawImage(logo_p, 172, 296, width=250, height=250, mask='auto')
+                    canvas.restoreState()
+                canvas.restoreState()
+
+            doc.build(story, onFirstPage=_bg_insp)
+            self.popup('Inspection Report Ready', f"✅ School Inspection Summary PDF Generated!\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as ex:
+            self.popup('Print Error', str(ex))
+    
+    # 💬 [ONE-CLICK WHATSAPP PARENT ALERT ENGINE]: अभिभावकों को तुरंत उपस्थिति / PTM संदेश भेजना
+    def open_whatsapp_parent_alert_popup(self):
+        is_mob = (kivy_platform != 'win')
+        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 18, spacing=dp(9))
+
+        row_sr = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(42))
+        in_sr = CustomText(hint_text='Enter Student SR No.', only_digits=True, multiline=False, size_hint_x=0.55)
+        btn_fetch = Button(text='FETCH DETAILS', size_hint_x=0.45, background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12))
+        row_sr.add_widget(in_sr); row_sr.add_widget(btn_fetch)
+        pl.add_widget(row_sr)
+
+        lbl_st = Label(text='Student: ---  |  Mobile: ---', color=(1, 1, 0.7, 1), bold=True, font_size=sp(12.5), size_hint_y=None, height=dp(26))
+        pl.add_widget(lbl_st)
+
+        sp_msg_type = CustomSpinner(
+            text='Absentee Alert (अनुपस्थिति सूचना)',
+            values=('Absentee Alert (अनुपस्थिति सूचना)', 'PTM Invitation (अभिभावक बैठक)', 'Aadhaar / APAAR Document Reminder', 'Custom Message'),
+            size_hint_y=None,
+            height=dp(42)
+        )
+        pl.add_widget(sp_msg_type)
+
+        msg_box = TextInput(text='', multiline=True, size_hint_y=None, height=dp(95), font_size=sp(13))
+        pl.add_widget(msg_box)
+
+        row_act = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44))
+        btn_send_wa = Button(text='💬 SEND ON WHATSAPP', background_normal='', background_color=(0.05, 0.60, 0.25, 1), bold=True, font_size=sp(12.5))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.4, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12.5))
+        row_act.add_widget(btn_send_wa); row_act.add_widget(btn_cls)
+        pl.add_widget(row_act)
+
+        pop = Popup(
+            title='WhatsApp Parent Communication Hub',
+            content=pl,
+            size_hint=(0.94, 0.66) if is_mob else (0.52, 0.56),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cls.bind(on_press=pop.dismiss)
+
+        st_holder = {'name': '', 'father': '', 'cls': '', 'mob': ''}
+
+        def _build_template(m_type):
+            nm = st_holder['name'] or 'Student'
+            fn = st_holder['father'] or 'Guardian'
+            cl = st_holder['cls'] or ''
+            if 'Absentee' in m_type:
+                return f"आदरणीय {fn} जी, आपका पाल्य {nm} ({cl}) आज प्राथमिक विद्यालय पनौटा में अनुपस्थित है। कृपया नियमित रूप से विद्यालय भेजें। - प्रधानाध्यापक, प्रा.वि. पनौटा"
+            elif 'PTM' in m_type:
+                return f"आदरणीय {fn} जी, {nm} ({cl}) की शैक्षणिक प्रगति हेतु विद्यालय में अभिभावक-शिक्षक बैठक (PTM) आयोजित है। कृपया समय से उपस्थित हों। - प्रा.वि. पनौटा"
+            elif 'Aadhaar' in m_type:
+                return f"आदरणीय {fn} जी, कृपया {nm} ({cl}) की APAAR ID व DBT सत्यापन हेतु आधार कार्ड की प्रति शीघ्र विद्यालय में जमा करा दें। - प्रा.वि. पनौटा"
+            return f"आदरणीय {fn} जी, प्राथमिक विद्यालय पनौटा से सूचना: "
+
+        def _fetch_st_for_wa(x):
+            sr_q = in_sr.text.strip()
+            if not sr_q or not os.path.exists(EXCEL_FILE):
+                self.popup('Alert', 'Please enter valid SR No.!'); return
+            all_st = self._get_fast_excel_records(EXCEL_FILE)
+            for r in all_st:
+                if str(r.get('SR NO', '')).split('.')[0].strip() == sr_q:
+                    st_holder['name'] = str(r.get('NAME', '')).strip().upper()
+                    st_holder['father'] = str(r.get("FATHER'S NAME", '')).strip().upper()
+                    st_holder['cls'] = str(r.get('CLASS', '')).strip()
+                    st_holder['mob'] = ''.join(filter(str.isdigit, str(r.get('MOBILE NUMBER', '')).split('.')[0]))
+                    lbl_st.text = f"{st_holder['name']} ({st_holder['cls']})  |  Mob: {st_holder['mob']}"
+                    msg_box.text = _build_template(sp_msg_type.text)
+                    return
+            self.popup('Not Found', f'SR No. {sr_q} not found!')
+
+        sp_msg_type.bind(text=lambda sp, tx: setattr(msg_box, 'text', _build_template(tx)) if st_holder['name'] else None)
+        btn_fetch.bind(on_press=_fetch_st_for_wa)
+
+        def _launch_whatsapp(x):
+            mob = st_holder['mob']
+            if len(mob) < 10:
+                self.popup('Invalid Mobile', 'Valid 10-digit parent mobile number not found!')
+                return
+            import urllib.parse
+            encoded_msg = urllib.parse.quote(msg_box.text.strip())
+            wa_url = f"https://wa.me/91{mob[-10:]}?text={encoded_msg}"
+            try:
+                if kivy_platform == 'android':
+                    from jnius import autoclass
+                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                    Intent = autoclass('android.content.Intent')
+                    Uri = autoclass('android.net.Uri')
+                    PythonActivity.mActivity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(wa_url)))
+                else:
+                    import webbrowser
+                    webbrowser.open(wa_url)
+                pop.dismiss()
+            except Exception as ex:
+                self.popup('WhatsApp Error', str(ex))
+
+        btn_send_wa.bind(on_press=_launch_whatsapp)
+        pop.open()
 
     def menu_nav(self, instance):
         if instance.text == 'HOME':
@@ -2694,17 +3589,24 @@ class DashboardScreen(Screen):
                 import cv2
                 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
                 ret, frame = cap.read()
+                cap.release()
                 if ret:
-                    cv2.imwrite(dest_path, frame)
-                    comp_p = compress_image_under_30kb(dest_path, dest_path, max_kb=28)
-                    self.selected_photo_path = comp_p
-                    self.photo_path_input.text = fname
-                    self.student_photo.source = comp_p
-                    self.student_photo.reload()
-                    self.popup('Camera System', f'Photo saved as {fname}!')
+                    raw_tmp = dest_path + ".win_raw.jpg"
+                    cv2.imwrite(raw_tmp, frame)
+                    def _after_st_crop(comp_p):
+                        if os.path.exists(raw_tmp):
+                            try:
+                                os.remove(raw_tmp)
+                            except Exception:
+                                pass
+                        self.selected_photo_path = comp_p
+                        self.photo_path_input.text = fname
+                        self.student_photo.source = comp_p
+                        self.student_photo.reload()
+                        self.popup('Camera System', f'Cropped Photo (<30KB) saved as {fname}!')
+                    open_passport_crop_popup(raw_tmp, dest_path, _after_st_crop)
                 else:
                     self.popup('Camera Error', 'Could not access the live webcam feed!')
-                cap.release()
             except Exception as e:
                 self.popup('Error', str(e))
         else:
@@ -3105,10 +4007,12 @@ class DashboardScreen(Screen):
         ]
         
         try:
-            # --- 📸 फोटो मैनेजर ---
+            # --- 📸 फोटो मैनेजर (SameFileError से सुरक्षित) ---
             if hasattr(self, 'selected_photo_path') and self.selected_photo_path and os.path.exists(self.selected_photo_path):
                 _, ext = os.path.splitext(self.selected_photo_path)
-                shutil.copy(self.selected_photo_path, os.path.join(PHOTO_DIR, f"{sr_no_val}{ext}"))
+                dest_photo_path = os.path.abspath(os.path.join(PHOTO_DIR, f"{sr_no_val}{ext}"))
+                if os.path.abspath(self.selected_photo_path) != dest_photo_path:
+                    shutil.copy2(self.selected_photo_path, dest_photo_path)
                 self.selected_photo_path = None
 
             # --- 🧹 2. डेटाबेस क्लीनर, सेशन मर्जर और री-ऑर्डर इंजन ---
@@ -4430,7 +5334,7 @@ class DashboardScreen(Screen):
         lbl_att.bind(size=lbl_att.setter('text_size'))
         self.content_area.add_widget(lbl_att)
         
-        top_bar = GridLayout(cols=2 if is_mob else 8, size_hint_y=None, height=dp(185) if is_mob else 50, spacing=dp(8) if is_mob else 10, padding=5)
+        top_bar = GridLayout(cols=2 if is_mob else 9, size_hint_y=None, height=dp(230) if is_mob else 50, spacing=dp(8) if is_mob else 10, padding=5)
         top_bar.add_widget(Label(text='Select Class:', color=(0,0,0,1), bold=True, font_size=sp(13) if is_mob else 13))
         self.att_class_spinner = CustomSpinner(text='Class 1', values=('Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5'), size_hint_y=None, height=dp(42) if is_mob else 36)
         self.att_class_spinner.bind(text=lambda spinner, text: self.refresh_attendance_grid()); top_bar.add_widget(self.att_class_spinner)
@@ -4442,11 +5346,15 @@ class DashboardScreen(Screen):
         top_bar.add_widget(Label(text='Select Year:', color=(0,0,0,1), bold=True, font_size=sp(13) if is_mob else 13))
         self.att_year_spinner = CustomSpinner(text='2026', values=('2026', '2027', '2028', '2029', '2030'), size_hint_y=None, height=dp(42) if is_mob else 36)
         self.att_year_spinner.bind(text=lambda spinner, text: self.refresh_attendance_grid()); top_bar.add_widget(self.att_year_spinner)
+
+        btn_scan_register = Button(text='📷 SCAN REGISTER', background_normal='', background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
+        btn_scan_register.bind(on_press=self.open_attendance_register_scanner_popup)
+        top_bar.add_widget(btn_scan_register)
         
         btn_print_monthly_pdf = Button(text='PRINT MONTHLY', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
         btn_print_annual_pdf = Button(text='PRINT ANNUAL', background_color=(0.05, 0.35, 0.6, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
         top_bar.add_widget(btn_print_monthly_pdf); top_bar.add_widget(btn_print_annual_pdf)
-        
+
         self.content_area.add_widget(top_bar)
         self.attendance_grid_box = BoxLayout(orientation='vertical', padding=5); self.content_area.add_widget(self.attendance_grid_box)
         
@@ -4817,6 +5725,265 @@ class DashboardScreen(Screen):
         except Exception as e: 
             self.popup('Error', f"Database Update Interruption: {str(e)}")
 
+    # 📷 🤖 [MULTI-PAGE AI ATTENDANCE REGISTER SCANNER]: एक क्लास के कई पेजों से उपस्थिति गिनकर ऑटो-फ़ीड करना
+    def open_attendance_register_scanner_popup(self, instance=None):
+        if not getattr(self, 'attendance_fields', None):
+            self.popup('Alert', 'No active students loaded for this class!')
+            return
+
+        is_mob = (kivy_platform != 'win')
+        api_cfg_file = os.path.join(DATA_DIR, 'Gemini_API_Config.txt')
+        saved_key = ''
+        if os.path.exists(api_cfg_file):
+            try:
+                with open(api_cfg_file, 'r', encoding='utf-8') as fk:
+                    saved_key = fk.read().strip()
+            except Exception:
+                pass
+
+        self._scanned_register_pages = []
+
+        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 18, spacing=dp(9))
+        lbl_info = Label(
+            text='1. Capture or Add ALL pages of this class register.\n2. Tap "SCAN ALL PAGES" to auto-count & fill attendance.',
+            color=(1, 1, 1, 1),
+            font_size=sp(12.5) if is_mob else 13,
+            size_hint_y=None,
+            height=dp(44),
+            halign='left'
+        )
+        lbl_info.bind(size=lbl_info.setter('text_size'))
+        pl.add_widget(lbl_info)
+
+        in_api_key = CustomText(
+            text=saved_key,
+            hint_text='Paste Gemini API Key (from https://google.com)',
+            password=True,
+            multiline=False,
+            size_hint_y=None,
+            height=dp(42)
+        )
+        pl.add_widget(in_api_key)
+
+        row_add = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
+        btn_cam = Button(text='📷 + CAMERA PAGE', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12))
+        btn_gal = Button(text='🖼️ + GALLERY PAGES', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(12))
+        row_add.add_widget(btn_cam)
+        row_add.add_widget(btn_gal)
+        pl.add_widget(row_add)
+
+        status_lbl = Label(
+            text='Pages Selected: 0  (Add Page 1, Page 2...)',
+            color=(1, 1, 0.6, 1),
+            bold=True,
+            font_size=sp(13),
+            size_hint_y=None,
+            height=dp(28)
+        )
+        pl.add_widget(status_lbl)
+
+        row_act = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
+        btn_scan_now = Button(text='🚀 SCAN ALL PAGES & FILL', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12))
+        btn_clear_pg = Button(text='CLEAR', size_hint_x=0.35, background_normal='', background_color=(0.55, 0.35, 0.05, 1), bold=True, font_size=sp(12))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.35, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12))
+        row_act.add_widget(btn_scan_now)
+        row_act.add_widget(btn_clear_pg)
+        row_act.add_widget(btn_cls)
+        pl.add_widget(row_act)
+
+        pop = Popup(
+            title='Multi-Page Attendance Register Scanner',
+            content=pl,
+            size_hint=(0.94, 0.64) if is_mob else (0.55, 0.52),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cls.bind(on_press=pop.dismiss)
+
+        def _update_page_counter():
+            cnt = len(self._scanned_register_pages)
+            status_lbl.text = f'Pages Added: {cnt}  (Ready to Scan or Add More)' if cnt > 0 else 'Pages Selected: 0  (Add Page 1, Page 2...)'
+            status_lbl.color = (0.4, 1, 0.5, 1) if cnt > 0 else (1, 1, 0.6, 1)
+
+        def _add_pages_to_list(paths_list):
+            if isinstance(paths_list, str):
+                paths_list = [paths_list]
+            for p in paths_list:
+                if p and os.path.exists(p) and p not in self._scanned_register_pages:
+                    self._scanned_register_pages.append(p)
+            _update_page_counter()
+
+        def _clear_pages(x):
+            self._scanned_register_pages = []
+            _update_page_counter()
+
+        btn_clear_pg.bind(on_press=_clear_pages)
+
+        def _on_cam_click(x):
+            import random
+            tmp_reg = os.path.join(DATA_DIR, f'reg_page_{len(self._scanned_register_pages)+1}_{random.randint(100,999)}.jpg')
+            if kivy_platform == 'win':
+                select_multiple_images_cross_platform("Select Register Page(s)", _add_pages_to_list)
+            else:
+                # रजिस्टर के पूरे पेज के लिए सीधे कैमरा सेव (बिना 35x45 पासपोर्ट क्रॉप के)
+                try:
+                    from jnius import autoclass
+                    from android import activity
+                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                    Intent = autoclass('android.content.Intent')
+                    MediaStore = autoclass('android.provider.MediaStore')
+                    FileOutputStream = autoclass('java.io.FileOutputStream')
+                    CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+
+                    def on_reg_cam_res(request_code, result_code, intent):
+                        if request_code == 9008:
+                            try:
+                                activity.unbind(on_activity_result=on_reg_cam_res)
+                            except Exception:
+                                pass
+                            if result_code == -1 and intent is not None:
+                                try:
+                                    extras = intent.getExtras()
+                                    if extras is not None and extras.get("data") is not None:
+                                        bmp = extras.get("data")
+                                        fos = FileOutputStream(tmp_reg)
+                                        bmp.compress(CompressFormat.JPEG, 92, fos)
+                                        fos.close()
+                                        Clock.schedule_once(lambda dt: _add_pages_to_list([tmp_reg]), 0.1)
+                                        return
+                                    data_uri = intent.getData()
+                                    if data_uri is not None:
+                                        resolver = PythonActivity.mActivity.getContentResolver()
+                                        inp = resolver.openInputStream(data_uri)
+                                        with open(tmp_reg, "wb") as f_out:
+                                            buf = bytearray(8192)
+                                            while True:
+                                                n = inp.read(buf)
+                                                if n <= 0:
+                                                    break
+                                                f_out.write(bytes(buf[:n]))
+                                        inp.close()
+                                        Clock.schedule_once(lambda dt: _add_pages_to_list([tmp_reg]), 0.1)
+                                except Exception as ce:
+                                    print("Reg Cam Save Error:", str(ce))
+
+                    activity.bind(on_activity_result=on_reg_cam_res)
+                    cam_i = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                    PythonActivity.mActivity.startActivityForResult(cam_i, 9008)
+                except Exception as err:
+                    self.popup('Camera Error', str(err))
+
+        def _on_gal_click(x):
+            select_multiple_images_cross_platform("Select All Register Pages (Multiple)", _add_pages_to_list)
+
+        btn_cam.bind(on_press=_on_cam_click)
+        btn_gal.bind(on_press=_on_gal_click)
+
+        def _run_multi_page_scan(x):
+            api_key = in_api_key.text.strip()
+            if not api_key:
+                self.popup('API Key Required', 'Please paste your free Google Gemini API Key first!')
+                return
+            if not self._scanned_register_pages:
+                self.popup('No Pages', 'Please capture or select at least 1 register page photo first!')
+                return
+
+            try:
+                with open(api_cfg_file, 'w', encoding='utf-8') as fk:
+                    fk.write(api_key)
+            except Exception:
+                pass
+
+            total_pgs = len(self._scanned_register_pages)
+            status_lbl.text = f'⏳ Scanning {total_pgs} register page(s)... Please wait!'
+            btn_scan_now.disabled = True
+            btn_cam.disabled = True
+            btn_gal.disabled = True
+
+            student_roster = []
+            for sr_k, tup_v in self.attendance_fields.items():
+                student_roster.append({'sr_no': str(sr_k), 'name': str(tup_v[0])})
+
+            pages_copy = list(self._scanned_register_pages)
+
+            def _bg_multi_ocr():
+                try:
+                    import base64, json, ssl, urllib.request
+                    parts_list = [{
+                        "text": (
+                            f"You are reading {len(pages_copy)} page(s) of a school monthly attendance register for a single class. "
+                            "Combine data across ALL provided pages and match each row with this student roster: "
+                            f"{json.dumps(student_roster)}. "
+                            "For every student found across any of the pages, count total working days (days where attendance was marked, ignoring Sundays/holidays) "
+                            "and total present days (marked P, ✓, or present). "
+                            "Return ONLY a valid JSON array with exact keys: "
+                            "[{\"sr_no\": \"...\", \"working_days\": 24, \"presents\": 22}]. Do not include markdown or extra text."
+                        )
+                    }]
+
+                    for p_img in pages_copy:
+                        with open(p_img, 'rb') as f_im:
+                            b64_img = base64.b64encode(f_im.read()).decode('utf-8')
+                        mime_t = 'image/png' if p_img.lower().endswith('.png') else 'image/jpeg'
+                        parts_list.append({"inline_data": {"mime_type": mime_t, "data": b64_img}})
+
+                    payload = {
+                        "contents": [{"parts": parts_list}],
+                        "generationConfig": {"temperature": 0.1}
+                    }
+
+                    url = f"https://googleapis.com{api_key}"
+                    req = urllib.request.Request(
+                        url,
+                        data=json.dumps(payload).encode('utf-8'),
+                        headers={'Content-Type': 'application/json'},
+                        method='POST'
+                    )
+                    ctx = ssl._create_unverified_context()
+                    with urllib.request.urlopen(req, context=ctx, timeout=90) as resp:
+                        res_json = json.loads(resp.read().decode('utf-8'))
+
+                    raw_text = res_json['candidates'][0]['content']['parts'][0]['text'].strip()
+                    if raw_text.startswith('```'):
+                        raw_text = raw_text.strip('`').replace('json', '', 1).strip()
+                    parsed_list = json.loads(raw_text)
+
+                    def _apply_counts_ui(dt):
+                        updated_cnt = 0
+                        for item in parsed_list:
+                            s_id = str(item.get('sr_no', '')).strip().split('.')[0].strip()
+                            if s_id in self.attendance_fields:
+                                w_days = str(int(float(item.get('working_days', 0))))
+                                p_days = str(int(float(item.get('presents', 0))))
+                                tup = self.attendance_fields[s_id]
+                                tup[1].text = w_days
+                                tup[2].text = p_days
+                                updated_cnt += 1
+
+                        btn_scan_now.disabled = False
+                        btn_cam.disabled = False
+                        btn_gal.disabled = False
+                        pop.dismiss()
+                        self.popup('Multi-Page Scan Complete', f"✅ Scanned {total_pgs} Page(s)!\nAttendance auto-filled for {updated_cnt} students.\nPlease review and click 'SAVE ATTENDANCE RECORD'.")
+
+                    Clock.schedule_once(_apply_counts_ui, 0)
+                except Exception as ai_err:
+                    err_s = str(ai_err)
+                    def _err_ui(dt):
+                        btn_scan_now.disabled = False
+                        btn_cam.disabled = False
+                        btn_gal.disabled = False
+                        status_lbl.text = 'Scan failed! Check internet or API key.'
+                        self.popup('Scan Error', f'Could not read register pages:\n{err_s}')
+                    Clock.schedule_once(_err_ui, 0)
+
+            import threading
+            threading.Thread(target=_bg_multi_ocr, daemon=True).start()
+
+        btn_scan_now.bind(on_press=_run_multi_page_scan)
+        pop.open()
+
     def load_marks_entry_view(self):
         self.content_area.clear_widgets(); self.current_view = 'marks'
         is_mob = (kivy_platform != 'win')
@@ -4898,10 +6065,22 @@ class DashboardScreen(Screen):
         al = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 45, spacing=10)
         self.btn_save_marks = CustomButton(text='SAVE MARKS', background_color=(0.9, 0.1, 0.1, 1), bold=True)
         self.btn_save_marks.bind(on_press=self.save_student_marks)
+
+        self.btn_scan_marks = CustomButton(text='📷 SCAN AWARD SHEET', background_color=(0.05, 0.55, 0.25, 1), bold=True)
+        self.btn_scan_marks.bind(on_press=self.open_marks_sheet_scanner_popup)
+
         self.btn_back_marks = CustomButton(text='BACK', background_color=(0.0, 0.0, 0.8, 1), bold=True)
-        self.btn_back_marks.bind(on_press=lambda x: self.show_welcome()); al.add_widget(self.btn_save_marks); al.add_widget(self.btn_back_marks); self.content_area.add_widget(al)
-        self.marks_master_tabs = [self.marks_sr, self.class_spinner, self.exam_spinner, self.btn_save_marks, self.btn_back_marks]; self.marks_tab_index = 0
-        Window.unbind(on_key_down=self.on_keyboard_down) if hasattr(self, 'on_key_down') else None; Window.bind(on_key_down=self.on_keyboard_down)
+        self.btn_back_marks.bind(on_press=lambda x: self.show_welcome())
+
+        al.add_widget(self.btn_save_marks)
+        al.add_widget(self.btn_scan_marks)
+        al.add_widget(self.btn_back_marks)
+        self.content_area.add_widget(al)
+
+        self.marks_master_tabs = [self.marks_sr, self.class_spinner, self.exam_spinner, self.btn_save_marks, self.btn_scan_marks, self.btn_back_marks]
+        self.marks_tab_index = 0
+        Window.unbind(on_key_down=self.on_keyboard_down) if hasattr(self, 'on_key_down') else None
+        Window.bind(on_key_down=self.on_keyboard_down)
         Clock.schedule_once(lambda dt: self.marks_master_tabs[0].set_visual_focus(True) if self.marks_master_tabs else None, 0.2)
 
     def on_marks_setup_change(self, spinner, text):
@@ -4996,6 +6175,150 @@ class DashboardScreen(Screen):
             self.load_marks_entry_view()
         except Exception as e:
             self.popup('Error', str(e))
+    
+    # 📝 📷 [AI MARKS AWARD SHEET SCANNER]: अंक पंजिका के फोटो से पूरी क्लास के अंक सीधे सेव करना
+    def open_marks_sheet_scanner_popup(self, instance=None):
+        cls_txt = self.class_spinner.text.strip()
+        ex_txt = self.exam_spinner.text.strip()
+        if cls_txt == 'Choose Class' or ex_txt == 'Choose Exam':
+            self.popup('Select First', 'Please select Class and Exam Type above before scanning!')
+            return
+
+        is_mob = (kivy_platform != 'win')
+        api_cfg_file = os.path.join(DATA_DIR, 'Gemini_API_Config.txt')
+        saved_key = ''
+        if os.path.exists(api_cfg_file):
+            try:
+                with open(api_cfg_file, 'r', encoding='utf-8') as fk:
+                    saved_key = fk.read().strip()
+            except Exception:
+                pass
+
+        self._scanned_marks_pages = []
+        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 18, spacing=dp(9))
+        lbl_i = Label(text=f'Scanning Award Sheet for {cls_txt} ({ex_txt}):\nAdd 1 or more photos of Marks Register to auto-save all students marks.', color=(1, 1, 1, 1), font_size=sp(12.5), size_hint_y=None, height=dp(44), halign='left')
+        lbl_i.bind(size=lbl_i.setter('text_size'))
+        pl.add_widget(lbl_i)
+
+        in_key = CustomText(text=saved_key, hint_text='Paste Gemini API Key', password=True, multiline=False, size_hint_y=None, height=dp(42))
+        pl.add_widget(in_key)
+
+        row_add = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
+        btn_cam = Button(text='📷 + CAMERA PAGE', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12))
+        btn_gal = Button(text='🖼️ + GALLERY PAGES', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(12))
+        row_add.add_widget(btn_cam); row_add.add_widget(btn_gal)
+        pl.add_widget(row_add)
+
+        st_lbl = Label(text='Pages Selected: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(13), size_hint_y=None, height=dp(26))
+        pl.add_widget(st_lbl)
+
+        row_act = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
+        btn_go = Button(text='🚀 SCAN & SAVE ALL MARKS', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.35, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12))
+        row_act.add_widget(btn_go); row_act.add_widget(btn_cls)
+        pl.add_widget(row_act)
+
+        pop = Popup(title='Smart Marks Award Sheet Scanner', content=pl, size_hint=(0.94, 0.62) if is_mob else (0.54, 0.50), auto_dismiss=False, background='', background_color=(0.14, 0.14, 0.14, 0.98))
+        btn_cls.bind(on_press=pop.dismiss)
+
+        def _add_mk_pgs(plist):
+            if isinstance(plist, str): plist = [plist]
+            for p in plist:
+                if p and os.path.exists(p) and p not in self._scanned_marks_pages:
+                    self._scanned_marks_pages.append(p)
+            st_lbl.text = f'Pages Added: {len(self._scanned_marks_pages)}'
+
+        btn_cam.bind(on_press=lambda x: select_multiple_images_cross_platform("Select Marks Register Pages", _add_mk_pgs))
+        btn_gal.bind(on_press=lambda x: select_multiple_images_cross_platform("Select Marks Register Pages", _add_mk_pgs))
+
+        def _scan_marks_now(x):
+            api_key = in_key.text.strip()
+            if not api_key or not self._scanned_marks_pages:
+                self.popup('Alert', 'Please enter API Key and select at least 1 Marks Sheet photo!'); return
+            try:
+                with open(api_cfg_file, 'w', encoding='utf-8') as fk: fk.write(api_key)
+            except Exception: pass
+
+            st_lbl.text = '⏳ Reading Marks Sheet... Please wait!'
+            btn_go.disabled = True
+            pages_cp = list(self._scanned_marks_pages)
+
+            # कक्षा के सक्रिय छात्रों की सूची निकालें
+            roster = []
+            if os.path.exists(EXCEL_FILE):
+                all_st = self._get_fast_excel_records(EXCEL_FILE)
+                tc_srs = self._get_tc_issued_sr_set()
+                for r in all_st:
+                    if str(r.get('CLASS', '')).strip().lower() == cls_txt.lower():
+                        sr_c = str(r.get('SR NO', '')).split('.')[0].strip()
+                        if sr_c and (sr_c.lstrip('0') or '0') not in tc_srs:
+                            roster.append({'sr_no': sr_c, 'name': str(r.get('NAME', '')).strip()})
+
+            subjects = ['Hindi', 'English', 'Maths'] if cls_txt in ['Class 1', 'Class 2'] else ['Hindi', 'English', 'Maths', 'EVS', 'Sanskrit', 'Art', 'Naitik Shiksha']
+
+            def _bg_marks():
+                try:
+                    import base64, json, ssl, urllib.request
+                    parts = [{"text": (
+                        f"You are reading a school exam marks award sheet for {cls_txt} ({ex_txt}). "
+                        f"Match students with this roster: {json.dumps(roster)}. "
+                        f"Extract Oral and Written marks for subjects: {json.dumps(subjects)}. "
+                        "If only total marks per subject are written, put total in Written and 0 in Oral (except Class 1 where all go in Oral). "
+                        "Return ONLY a valid JSON array: [{\"sr_no\": \"101\", \"marks\": {\"Hindi_Oral\": 8, \"Hindi_Written\": 20}}]."
+                    )}]
+                    for p_im in pages_cp:
+                        with open(p_im, 'rb') as fi:
+                            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
+
+                    url = f"https://googleapis.com{api_key}"
+                    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
+                    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
+                        raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
+                    if raw_t.startswith('```'): raw_t = raw_t.strip('`').replace('json', '', 1).strip()
+                    parsed_students = json.loads(raw_t)
+
+                    def _save_bulk_marks_ui(dt):
+                        new_rows = []
+                        scanned_srs = set()
+                        for item in parsed_students:
+                            sr_v = str(item.get('sr_no', '')).strip().split('.')[0].strip()
+                            if not sr_v: continue
+                            scanned_srs.add(sr_v)
+                            row_d = {'SR No': sr_v, 'Class': cls_txt, 'Exam Type': ex_txt}
+                            m_dict = item.get('marks', {})
+                            for sub in subjects:
+                                row_d[f"{sub}_Oral"] = str(m_dict.get(f"{sub}_Oral", 0))
+                                row_d[f"{sub}_Written"] = 'N/A' if cls_txt == 'Class 1' else str(m_dict.get(f"{sub}_Written", 0))
+                            new_rows.append(row_d)
+
+                        if new_rows:
+                            df_new = pd.DataFrame(new_rows)
+                            if not os.path.exists(MARKS_FILE):
+                                df_new.to_excel(MARKS_FILE, index=False)
+                            else:
+                                df_old = pd.read_excel(MARKS_FILE, dtype=str)
+                                kept = []
+                                for _, ro in df_old.iterrows():
+                                    o_sr = str(ro.get('SR No', '')).split('.')[0].strip()
+                                    o_cl = str(ro.get('Class', '')).strip().lower()
+                                    o_ex = str(ro.get('Exam Type', '')).strip().lower()
+                                    if not (o_sr in scanned_srs and o_cl == cls_txt.lower() and o_ex == ex_txt.lower()):
+                                        kept.append(dict(ro))
+                                pd.concat([pd.DataFrame(kept, columns=df_old.columns), df_new], ignore_index=True).to_excel(MARKS_FILE, index=False)
+
+                        btn_go.disabled = False
+                        pop.dismiss()
+                        self.popup('Marks Scan Complete', f"✅ {len(new_rows)} Students' Marks ({ex_txt}) auto-saved to Marks Database!")
+                    Clock.schedule_once(_save_bulk_marks_ui, 0)
+                except Exception as ex:
+                    err_m = str(ex)
+                    Clock.schedule_once(lambda dt: [setattr(btn_go, 'disabled', False), self.popup('Scan Error', err_m)], 0)
+
+            import threading
+            threading.Thread(target=_bg_marks, daemon=True).start()
+
+        btn_go.bind(on_press=_scan_marks_now)
+        pop.open()
 
     # 🍱 [भाग 1]: मुख्य एमडीएम व्यू लॉन्चर (मोबाइल Portrait स्क्रॉल बार सहित)
     def load_mdm_view(self):
@@ -5036,7 +6359,7 @@ class DashboardScreen(Screen):
         is_mob = (kivy_platform != 'win')
         
         if view_type == 'daily':
-            ctrl_bar = GridLayout(cols=2 if is_mob else 5, size_hint_y=None, height=dp(145) if is_mob else 50, spacing=dp(8) if is_mob else 10, padding=5)
+            ctrl_bar = GridLayout(cols=2 if is_mob else 6, size_hint_y=None, height=dp(145) if is_mob else 50, spacing=dp(8) if is_mob else 10, padding=5)
             ctrl_bar.add_widget(Label(text='Select Month:', color=(0,0,0,1), bold=True, font_size=sp(13) if is_mob else 13))
             self.mdm_month_spinner = CustomSpinner(text='February', values=('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'), size_hint_y=None, height=dp(42) if is_mob else 36)
             self.mdm_month_spinner.bind(text=lambda sp, tx: [setattr(self, 'mdm_popup_focus_index', 3), self.refresh_mdm_grid()]); ctrl_bar.add_widget(self.mdm_month_spinner)
@@ -5045,11 +6368,16 @@ class DashboardScreen(Screen):
             self.mdm_year_spinner = CustomSpinner(text='2026', values=[str(x) for x in range(2020, 2036)], size_hint_y=None, height=dp(42) if is_mob else 36)
             self.mdm_year_spinner.bind(text=lambda sp, tx: [setattr(self, 'mdm_popup_focus_index', 4), self.refresh_mdm_grid()]); ctrl_bar.add_widget(self.mdm_year_spinner)
             
+            self.btn_scan_mdm = Button(text='📷 SCAN MDM', background_normal='', background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
+            self.btn_scan_mdm.bind(on_press=self.open_mdm_register_scanner_popup)
+            ctrl_bar.add_widget(self.btn_scan_mdm)
+
             self.btn_print_m_food = Button(text='🖨️ PRINT FOOD MPR', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
             btn_print_m_food_func = getattr(self, 'generate_mdm_monthly_mpr_pdf', None) or getattr(self, 'generate_mdm_pdf_report', lambda: None)
             self.btn_print_m_food.bind(on_press=lambda x: btn_print_m_food_func())
-            ctrl_bar.add_widget(self.btn_print_m_food); self.mdm_sub_box.add_widget(ctrl_bar)
-            
+            ctrl_bar.add_widget(self.btn_print_m_food)
+            self.mdm_sub_box.add_widget(ctrl_bar)
+
             self.mdm_grid_box = BoxLayout(orientation='vertical', padding=5); self.mdm_sub_box.add_widget(self.mdm_grid_box)
             
             al = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 45, spacing=10)
@@ -5460,6 +6788,123 @@ class DashboardScreen(Screen):
             self.popup('Success', f'MDM Register saved successfully!'); self.show_welcome()
         except Exception as e: self.popup('Storage Error', str(e))
     
+    # 🍱 📷 [AI MDM REGISTER SCANNER]: MDM पंजिका के फोटो से दैनिक संख्या ऑटो-फ़ीड करना
+    def open_mdm_register_scanner_popup(self, instance=None):
+        if not getattr(self, 'mdm_fields', None):
+            self.popup('Alert', 'MDM grid is not loaded yet!')
+            return
+
+        is_mob = (kivy_platform != 'win')
+        api_cfg_file = os.path.join(DATA_DIR, 'Gemini_API_Config.txt')
+        saved_key = ''
+        if os.path.exists(api_cfg_file):
+            try:
+                with open(api_cfg_file, 'r', encoding='utf-8') as fk:
+                    saved_key = fk.read().strip()
+            except Exception:
+                pass
+
+        self._scanned_mdm_pages = []
+        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 18, spacing=dp(9))
+        lbl_i = Label(text='Add 1 or more photos of MDM Daily Register & click SCAN.\nAI will auto-fill Total Present, MDM Opted & Hand Wash for each date.', color=(1, 1, 1, 1), font_size=sp(12.5), size_hint_y=None, height=dp(44), halign='left')
+        lbl_i.bind(size=lbl_i.setter('text_size'))
+        pl.add_widget(lbl_i)
+
+        in_key = CustomText(text=saved_key, hint_text='Paste Gemini API Key', password=True, multiline=False, size_hint_y=None, height=dp(42))
+        pl.add_widget(in_key)
+
+        row_add = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
+        btn_cam = Button(text='📷 + CAMERA PAGE', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12))
+        btn_gal = Button(text='🖼️ + GALLERY PAGES', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(12))
+        row_add.add_widget(btn_cam); row_add.add_widget(btn_gal)
+        pl.add_widget(row_add)
+
+        st_lbl = Label(text='Pages Selected: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(13), size_hint_y=None, height=dp(26))
+        pl.add_widget(st_lbl)
+
+        row_act = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
+        btn_go = Button(text='🚀 SCAN & AUTO-FILL MDM', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.35, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12))
+        row_act.add_widget(btn_go); row_act.add_widget(btn_cls)
+        pl.add_widget(row_act)
+
+        pop = Popup(title='Smart MDM Register Photo Scanner', content=pl, size_hint=(0.94, 0.62) if is_mob else (0.54, 0.50), auto_dismiss=False, background='', background_color=(0.14, 0.14, 0.14, 0.98))
+        btn_cls.bind(on_press=pop.dismiss)
+
+        def _add_mdm_pgs(plist):
+            if isinstance(plist, str): plist = [plist]
+            for p in plist:
+                if p and os.path.exists(p) and p not in self._scanned_mdm_pages:
+                    self._scanned_mdm_pages.append(p)
+            st_lbl.text = f'Pages Added: {len(self._scanned_mdm_pages)}'
+
+        btn_cam.bind(on_press=lambda x: select_multiple_images_cross_platform("Select MDM Register Pages", _add_mdm_pgs))
+        btn_gal.bind(on_press=lambda x: select_multiple_images_cross_platform("Select MDM Register Pages", _add_mdm_pgs))
+
+        def _scan_mdm_now(x):
+            api_key = in_key.text.strip()
+            if not api_key or not self._scanned_mdm_pages:
+                self.popup('Alert', 'Please enter API Key and select at least 1 MDM page photo!'); return
+            try:
+                with open(api_cfg_file, 'w', encoding='utf-8') as fk: fk.write(api_key)
+            except Exception: pass
+
+            st_lbl.text = '⏳ Reading MDM Register... Please wait!'
+            btn_go.disabled = True
+            pages_cp = list(self._scanned_mdm_pages)
+            m_txt = self.mdm_month_spinner.text
+
+            def _bg_mdm():
+                try:
+                    import base64, json, ssl, urllib.request
+                    parts = [{"text": (
+                        f"You are reading a school Mid-Day Meal (MDM) register for {m_txt}. "
+                        "Extract date-wise numbers (day number 1 to 31) for Total Present students, MDM Opted (students who ate meal), Hand Wash count, and Supplement count (if any). "
+                        "If a date is marked Holiday/Avkash, set total_present=0 and mdm_opted=0. "
+                        "Return ONLY a valid JSON array: [{\"day\": 1, \"total_present\": 65, \"mdm_opted\": 62, \"hand_wash\": 62, \"supplement\": 0}]."
+                    )}]
+                    for p_im in pages_cp:
+                        with open(p_im, 'rb') as fi:
+                            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
+
+                    url = f"https://googleapis.com{api_key}"
+                    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
+                    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
+                        raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
+                    if raw_t.startswith('```'): raw_t = raw_t.strip('`').replace('json', '', 1).strip()
+                    rows_out = json.loads(raw_t)
+
+                    def _fill_mdm(dt):
+                        cnt = 0
+                        for item in rows_out:
+                            d_key = str(int(float(item.get('day', 0))))
+                            if d_key in self.mdm_fields:
+                                tp_w, mo_w, hw_w, mk_w, fl_w, wl_w, rl_w, cl_w, dy_s, sp_w = self.mdm_fields[d_key]
+                                tp_v = str(int(float(item.get('total_present', 0))))
+                                mo_v = str(int(float(item.get('mdm_opted', 0))))
+                                hw_v = str(int(float(item.get('hand_wash', mo_v))))
+                                tp_w.text = tp_v
+                                if tp_v != '0':
+                                    mo_w.text = mo_v
+                                    hw_w.text = hw_v
+                                    if hasattr(sp_w, 'text') and not sp_w.disabled:
+                                        sp_w.text = str(int(float(item.get('supplement', 0))))
+                                cnt += 1
+                        self.update_mdm_grand_totals()
+                        btn_go.disabled = False
+                        pop.dismiss()
+                        self.popup('MDM Scan Complete', f"✅ {cnt} days of MDM data auto-filled!\nWheat, Rice & Cost calculated automatically.")
+                    Clock.schedule_once(_fill_mdm, 0)
+                except Exception as ex:
+                    err_m = str(ex)
+                    Clock.schedule_once(lambda dt: [setattr(btn_go, 'disabled', False), self.popup('Scan Error', err_m)], 0)
+
+            import threading
+            threading.Thread(target=_bg_mdm, daemon=True).start()
+
+        btn_go.bind(on_press=_scan_mdm_now)
+        pop.open()
+
     def load_mdm_financial_ledger_ui(self):
         self.mdm_sub_box.clear_widgets()
         MDM_ACC_FILE = os.path.join(os.getcwd(), 'MDM_Account_Database.xlsx')
@@ -6105,17 +7550,24 @@ class DashboardScreen(Screen):
                 import cv2
                 cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
                 ret, frame = cap.read()
+                cap.release()
                 if ret:
-                    cv2.imwrite(dest_path, frame)
-                    comp_p = compress_image_under_30kb(dest_path, dest_path, max_kb=28)
-                    self.selected_staff_photo_path = comp_p
-                    self.staff_photo_path.text = fname
-                    self.staff_photo.source = comp_p
-                    self.staff_photo.reload()
-                    self.popup('Camera', f'Staff Photo saved as {fname}!')
+                    raw_tmp = dest_path + ".win_raw.jpg"
+                    cv2.imwrite(raw_tmp, frame)
+                    def _after_stf_crop(comp_p):
+                        if os.path.exists(raw_tmp):
+                            try:
+                                os.remove(raw_tmp)
+                            except Exception:
+                                pass
+                        self.selected_staff_photo_path = comp_p
+                        self.staff_photo_path.text = fname
+                        self.staff_photo.source = comp_p
+                        self.staff_photo.reload()
+                        self.popup('Camera', f'Cropped Staff Photo (<30KB) saved as {fname}!')
+                    open_passport_crop_popup(raw_tmp, dest_path, _after_stf_crop)
                 else:
                     self.popup('Camera Error', 'Could not access active webcam!')
-                cap.release()
             except Exception as e:
                 self.popup('Error', str(e))
         else:
@@ -7121,6 +8573,7 @@ class DashboardScreen(Screen):
                     if not cam.isOpened():
                         raise Exception("Camera missing")
                     self.popup('Camera Guide', "LIVE WEBCAM ACTIVE!\n\n1. Look at camera\n2. Press 'SPACEBAR' to capture\n3. Press 'ESC' to exit")
+                    captured_raw = ""
                     while True:
                         ret, frame = cam.read()
                         if not ret: break
@@ -7128,15 +8581,23 @@ class DashboardScreen(Screen):
                         k = cv2.waitKey(1)
                         if k % 256 == 27: break
                         elif k % 256 == 32:
-                            cv2.imwrite(dest_path, frame)
-                            comp_p = compress_image_under_30kb(dest_path, dest_path, max_kb=28)
+                            captured_raw = dest_path + ".win_raw.jpg"
+                            cv2.imwrite(captured_raw, frame)
+                            break
+                    cam.release(); cv2.destroyAllWindows()
+                    if captured_raw and os.path.exists(captured_raw):
+                        def _after_smc_crop(comp_p):
+                            if os.path.exists(captured_raw):
+                                try:
+                                    os.remove(captured_raw)
+                                except Exception:
+                                    pass
                             self.smc_photo_path_str = comp_p
                             self.smc_photo_widget.source = comp_p
                             self.smc_photo_widget.reload()
                             btn_capture_smc.text = "CAPTURED"
                             btn_capture_smc.background_color = (0.02, 0.45, 0.2, 1)
-                            break
-                    cam.release(); cv2.destroyAllWindows()
+                        open_passport_crop_popup(captured_raw, dest_path, _after_smc_crop)
                 except Exception:
                     self.popup('Camera Error', 'Could not open live webcam feed!')
             else:
@@ -7790,6 +9251,7 @@ class DashboardScreen(Screen):
                     if not cam.isOpened():
                         raise Exception("Camera missing")
                     self.popup('Camera Guide', "LIVE WEBCAM ACTIVE!\n\n1. Look at camera\n2. Press 'SPACEBAR' to capture\n3. Press 'ESC' to exit")
+                    captured_raw = ""
                     while True:
                         ret, frame = cam.read()
                         if not ret: break
@@ -7797,15 +9259,23 @@ class DashboardScreen(Screen):
                         k = cv2.waitKey(1)
                         if k % 256 == 27: break
                         elif k % 256 == 32:
-                            cv2.imwrite(dest_path, frame)
-                            comp_p = compress_image_under_30kb(dest_path, dest_path, max_kb=28)
+                            captured_raw = dest_path + ".win_raw.jpg"
+                            cv2.imwrite(captured_raw, frame)
+                            break
+                    cam.release(); cv2.destroyAllWindows()
+                    if captured_raw and os.path.exists(captured_raw):
+                        def _after_cook_crop(comp_p):
+                            if os.path.exists(captured_raw):
+                                try:
+                                    os.remove(captured_raw)
+                                except Exception:
+                                    pass
                             self.cook_photo_path_str = comp_p
                             self.cook_photo_widget.source = comp_p
                             self.cook_photo_widget.reload()
                             btn_capture_live.text = "CAPTURED"
                             btn_capture_live.background_color = (0.02, 0.45, 0.2, 1)
-                            break
-                    cam.release(); cv2.destroyAllWindows()
+                        open_passport_crop_popup(captured_raw, dest_path, _after_cook_crop)
                 except Exception:
                     self.popup('Camera Error', 'Could not open live snapshot webcam feed!')
             else:
@@ -9039,11 +10509,11 @@ class DashboardScreen(Screen):
             story.append(Paragraph(f"<b>{self.tc_fields['SCHOOL NAME'].text.strip()}</b>", sch_style))
             story.append(Paragraph(f"BLOCK - WAZIRGANJ, DISTRICT - {self.tc_fields['DISTRICT'].text.strip().upper()}", sub_style))
             story.append(Spacer(1, 4))
-            story.append(Paragraph("<b>TRANSFER CERTIFICATE (स्थानांतरण प्रमाण पत्र)</b>", ParagraphStyle('TcTitle', fontName='Helvetica-Bold', fontSize=12, leading=14, textColor=OFFICIAL_BLUE, alignment=1)))
+            story.append(Paragraph("<b>TRANSFER CERTIFICATE (स्थानांतरण प्रमाण पत्र)</b>", ParagraphStyle('TcTitle', fontName=MY_PROJECT_FONT, fontSize=12, leading=14, textColor=OFFICIAL_BLUE, alignment=1)))
 
             if is_duplicate:
                 story.append(Spacer(1, 3))
-                story.append(Paragraph(f"<font color='red'><b>[ DUPLICATE COPY / द्वितीय प्रति ]  •  DUP. T.C. NO: {dup_tc_no}  |  ISSUE DATE: {dup_date}</b></font>", ParagraphStyle('DupTitle', fontName='Helvetica-Bold', fontSize=10.5, leading=13, alignment=1)))
+                story.append(Paragraph(f"<font color='red'><b>[ DUPLICATE COPY / द्वितीय प्रति ]  •  DUP. T.C. NO: {dup_tc_no}  |  ISSUE DATE: {dup_date}</b></font>", ParagraphStyle('DupTitle', fontName=MY_PROJECT_FONT, fontSize=10.5, leading=13, alignment=1)))
 
             story.append(Spacer(1, 4))
             story.append(Paragraph("<b>SESSION - 2026-2027</b>", sub_style))
@@ -9595,12 +11065,13 @@ class DashboardScreen(Screen):
     # 📋 🖨️ [CLASS-WISE ACTIVE STUDENT REGISTER PDF WITH SIGN COLUMN]
     def open_class_wise_student_pdf_popup(self, instance):
         from kivy.uix.boxlayout import BoxLayout
+        from kivy.uix.gridlayout import GridLayout
         from kivy.uix.label import Label
         from kivy.uix.button import Button
         from kivy.uix.popup import Popup
 
         is_mob = (kivy_platform != 'win')
-        pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(10))
+        pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(12))
 
         lbl_h = Label(
             text='Select Class to Print Active Student List:',
@@ -9608,8 +11079,10 @@ class DashboardScreen(Screen):
             bold=True,
             font_size=sp(14) if is_mob else 13.5,
             size_hint_y=None,
-            height=dp(28)
+            height=dp(28),
+            halign='center'
         )
+        lbl_h.bind(size=lbl_h.setter('text_size'))
         pl.add_widget(lbl_h)
 
         cls_spin = CustomSpinner(
@@ -9620,11 +11093,32 @@ class DashboardScreen(Screen):
         )
         pl.add_widget(cls_spin)
 
-        b_row = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44) if is_mob else 38)
-        btn_gen = Button(text='CLASS WISE LIST', background_normal='', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(11.5) if is_mob else 11.5)
-        btn_no_adh = Button(text='NO AADHAAR', background_normal='', background_color=(0.82, 0.35, 0.05, 1), bold=True, font_size=sp(11.5) if is_mob else 11.5)
-        btn_no_apr = Button(text='NO APAAR ID', background_normal='', background_color=(0.45, 0.15, 0.65, 1), bold=True, font_size=sp(11.5) if is_mob else 11.5)
-        btn_can = Button(text='CANCEL', background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(11.5) if is_mob else 11.5)
+        # मोबाइल पर 2x2 ग्रिड ताकि कोई भी बटन आपस में न टकराए
+        b_row = GridLayout(
+            cols=2 if is_mob else 4,
+            spacing=dp(10),
+            size_hint_y=None,
+            height=dp(98) if is_mob else 40
+        )
+
+        def _make_clean_pop_btn(txt, bg_clr):
+            b = Button(
+                text=txt,
+                background_normal='',
+                background_color=bg_clr,
+                bold=True,
+                font_size=sp(12) if is_mob else 11.5,
+                halign='center',
+                valign='middle'
+            )
+            b.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(8), None)))
+            return b
+
+        btn_gen = _make_clean_pop_btn('CLASS WISE LIST', (0.05, 0.55, 0.2, 1))
+        btn_no_adh = _make_clean_pop_btn('NO AADHAAR', (0.82, 0.35, 0.05, 1))
+        btn_no_apr = _make_clean_pop_btn('NO APAAR ID', (0.45, 0.15, 0.65, 1))
+        btn_can = _make_clean_pop_btn('CANCEL', (0.75, 0.15, 0.15, 1))
+
         b_row.add_widget(btn_gen)
         b_row.add_widget(btn_no_adh)
         b_row.add_widget(btn_no_apr)
@@ -9634,7 +11128,7 @@ class DashboardScreen(Screen):
         pop = Popup(
             title='Class-Wise Student Register Print',
             content=pl,
-            size_hint=(0.95, 0.40) if is_mob else (0.54, 0.36),
+            size_hint=(0.94, 0.48) if is_mob else (0.56, 0.36),
             auto_dismiss=False,
             background='',
             background_color=(0.14, 0.14, 0.14, 0.98)
@@ -11926,6 +13420,155 @@ class DashboardScreen(Screen):
 
         Clock.schedule_once(_populate_gallery_cards, 0.08)
 
+    # 🔄 ☁️ [REAL-TIME AUTO CLOUD SYNC ENGINE]: बिना बटन दबाए 2-Way Live Sync
+    def _get_saved_drive_url(self):
+        cfg_p = os.path.join(DATA_DIR, 'Drive_Sync_Config.txt')
+        if os.path.exists(cfg_p):
+            try:
+                with open(cfg_p, 'r', encoding='utf-8') as f:
+                    u = f.read().strip()
+                    if u.startswith('http'):
+                        return u
+            except Exception:
+                pass
+        return ""
+
+    def _post_drive_json(self, target_url, payload_dict, timeout_sec=60):
+        import json, ssl, urllib.request
+        ctx = ssl._create_unverified_context()
+        raw_bytes = json.dumps(payload_dict).encode('utf-8')
+        req = urllib.request.Request(
+            target_url,
+            data=raw_bytes,
+            headers={'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0'},
+            method='POST'
+        )
+        try:
+            with urllib.request.urlopen(req, context=ctx, timeout=timeout_sec) as resp:
+                return json.loads(resp.read().decode('utf-8'))
+        except urllib.error.HTTPError as he:
+            if he.code in (301, 302, 303, 307, 308) and he.headers.get('Location'):
+                with urllib.request.urlopen(he.headers.get('Location'), context=ctx, timeout=timeout_sec) as r2:
+                    return json.loads(r2.read().decode('utf-8'))
+            raise
+
+    def trigger_silent_auto_push_to_drive(self):
+        url = self._get_saved_drive_url()
+        if not url or getattr(self, '_drive_sync_busy', False):
+            return
+
+        def _bg_silent_push():
+            self._drive_sync_busy = True
+            try:
+                import base64
+                db_files = [
+                    'Student_Database.xlsx', 'Marks_Database.xlsx', 'Attendance_Database.xlsx',
+                    'DBT_Database.xlsx', 'MDM_Database.xlsx', 'MDM_Account_Database.xlsx',
+                    'MDM_Ration_Stock_Database.xlsx', 'Staff_Database.xlsx', 'SMC_Members_Database.xlsx',
+                    'Cook_Members_Database.xlsx', 'School_Grant_Database.xlsx', 'TC_Database.xlsx',
+                    'Bulletin_Database.xlsx', 'Users_Database.xlsx', 'Photo_Gallery_Database.xlsx'
+                ]
+                # केवल वे Excel फ़ाइलें भेजें जो पिछले 2 मिनट में अपडेट हुई हैं (ताकि अपलोड 1-2 सेकंड में हो जाए)
+                now_ts = time.time() if 'time' in globals() else __import__('time').time()
+                changed_payload = {}
+                for f in db_files:
+                    if os.path.exists(f):
+                        if (now_ts - os.path.getmtime(f)) <= 120:
+                            with open(f, 'rb') as fp:
+                                changed_payload[f] = base64.b64encode(fp.read()).decode('utf-8')
+
+                # हाल ही में जोड़ी/अपडेट की गई फ़ोटो (पिछले 2 मिनट की) भी भेजें
+                photo_dirs = ['student_photos', 'staff_photos', 'SMC_Photos', 'Cook_Photos', 'User_Photos', 'School_Photo_Gallery', 'Bulletin_Uploads']
+                for p_dir in photo_dirs:
+                    if os.path.exists(p_dir):
+                        for img_fn in os.listdir(p_dir):
+                            full_p = os.path.join(p_dir, img_fn)
+                            if os.path.isfile(full_p) and (now_ts - os.path.getmtime(full_p)) <= 120:
+                                with open(full_p, 'rb') as fp:
+                                    changed_payload[f"{p_dir}/{img_fn}"] = base64.b64encode(fp.read()).decode('utf-8')
+
+                if changed_payload:
+                    self._post_drive_json(url, {'action': 'upload', 'files': changed_payload}, timeout_sec=60)
+                    self._last_drive_push_ts = __import__('time').time()
+            except Exception as e:
+                print("Silent Auto-Push Log:", str(e))
+            finally:
+                self._drive_sync_busy = False
+
+        import threading
+        threading.Thread(target=_bg_silent_push, daemon=True).start()
+
+    def trigger_silent_auto_pull_from_drive(self, dt=None):
+        url = self._get_saved_drive_url()
+        if not url or getattr(self, '_drive_sync_busy', False):
+            return
+        # यदि अभी-अभी इसी फोन से अपलोड हुआ है तो 10 सेकंड रुकें
+        now_t = __import__('time').time()
+        if (now_t - getattr(self, '_last_drive_push_ts', 0)) < 10:
+            return
+
+        def _bg_silent_pull():
+            self._drive_sync_busy = True
+            try:
+                import base64
+                resp = self._post_drive_json(url, {'action': 'download'}, timeout_sec=60)
+                files_map = resp.get('files', {}) if isinstance(resp, dict) else {}
+                any_file_changed = False
+
+                for fname, b64_data in files_map.items():
+                    clean_fn = str(fname).replace('\\', '/')
+                    if '/' in clean_fn:
+                        sub_dir, base_fn = clean_fn.rsplit('/', 1)
+                        os.makedirs(sub_dir, exist_ok=True)
+                        target_save = os.path.join(sub_dir, base_fn)
+                    else:
+                        target_save = clean_fn
+
+                    new_bytes = base64.b64decode(b64_data)
+                    # केवल तभी लिखें जब फ़ाइल नई हो या उसका आकार/कंटेंट बदला हो
+                    write_needed = True
+                    if os.path.exists(target_save):
+                        try:
+                            with open(target_save, 'rb') as f_old:
+                                if f_old.read() == new_bytes:
+                                    write_needed = False
+                        except Exception:
+                            pass
+
+                    if write_needed:
+                        with open(target_save, 'wb') as fp:
+                            fp.write(new_bytes)
+                        any_file_changed = True
+
+                if any_file_changed:
+                    def _refresh_ui_live(dt2):
+                        if hasattr(self, '_excel_ram_cache'):
+                            self._excel_ram_cache = {}
+                        if hasattr(self, 'sync_all_to_public_download_folder'):
+                            self.sync_all_to_public_download_folder(silent=True)
+                        cv = getattr(self, 'current_view', '')
+                        try:
+                            if cv == 'welcome': self.show_welcome(force_reload=True)
+                            elif cv == 'attendance': self.refresh_attendance_grid()
+                            elif cv == 'height_weight': self.refresh_hw_grid()
+                            elif cv == 'dbt': self.refresh_dbt_grid()
+                            elif cv == 'mdm': self.switch_mdm_sub_view(getattr(self, 'current_mdm_sub_view_type', 'daily'))
+                            elif cv == 'staff_registration': self.refresh_staff_list_grid()
+                            elif cv == 'smc_details': self.refresh_smc_members_grid()
+                            elif cv == 'cook_details': self.refresh_cook_members_grid()
+                            elif cv == 'grant_details': self.load_grant_details_view()
+                            elif cv == 'photo_gallery': self.load_photo_gallery_view()
+                        except Exception:
+                            pass
+                    Clock.schedule_once(_refresh_ui_live, 0)
+            except Exception as e:
+                print("Silent Auto-Pull Log:", str(e))
+            finally:
+                self._drive_sync_busy = False
+
+        import threading
+        threading.Thread(target=_bg_silent_pull, daemon=True).start()
+
     def open_google_drive_sync_popup(self):
         is_mob = (kivy_platform != 'win')
         CFG_FILE = os.path.join(DATA_DIR, 'Drive_Sync_Config.txt')
@@ -12168,11 +13811,11 @@ class SplashLoadingScreen(Screen):
             self.bg_rect = Rectangle(size=Window.size, pos=root.pos)
         root.bind(size=lambda ins, val: setattr(self.bg_rect, 'size', ins.size), pos=lambda ins, val: setattr(self.bg_rect, 'pos', ins.pos))
 
-        root.add_widget(BoxLayout(size_hint_y=0.18))
+        root.add_widget(BoxLayout(size_hint_y=0.14))
 
         logo_p = get_exe_safe_path('logo.png')
         if os.path.exists(logo_p):
-            root.add_widget(Image(source=logo_p, size_hint=(None, None), size=(dp(135), dp(135)) if is_mob else (150, 150), pos_hint={'center_x': 0.5}))
+            root.add_widget(Image(source=logo_p, size_hint=(None, None), size=(dp(175), dp(175)) if is_mob else (175, 175), pos_hint={'center_x': 0.5}))
 
         lbl_title = Label(text='PRIMARY SCHOOL PANAUTA', font_size=sp(22) if is_mob else 28, bold=True, color=(1, 0.9, 0, 1), size_hint_y=None, height=dp(36) if is_mob else 40, halign='center')
         lbl_sub = Label(text='UDISE: 09191204201  |  Wazirganj, Budaun', font_size=sp(14) if is_mob else 16, bold=True, color=(0.9, 1, 0.9, 1), size_hint_y=None, height=dp(26) if is_mob else 30, halign='center')
@@ -12188,39 +13831,57 @@ class SplashLoadingScreen(Screen):
         root.add_widget(boxes_row)
 
         from kivy.uix.progressbar import ProgressBar
-        self.pbar = ProgressBar(max=100, value=10, size_hint=(0.82, None) if is_mob else (0.5, None), height=dp(14) if is_mob else 16, pos_hint={'center_x': 0.5})
+        self.pbar = ProgressBar(max=100, value=5, size_hint=(0.82, None) if is_mob else (0.5, None), height=dp(14) if is_mob else 16, pos_hint={'center_x': 0.5})
         root.add_widget(self.pbar)
 
-        self.status_lbl = Label(text='Loading School ERP System... 10%', font_size=sp(13.5) if is_mob else 14, bold=True, color=(1, 1, 1, 1), size_hint_y=None, height=dp(28) if is_mob else 30, halign='center')
+        self.status_lbl = Label(text='Initializing School ERP... 5%', font_size=sp(13.5) if is_mob else 14, bold=True, color=(1, 1, 1, 1), size_hint_y=None, height=dp(28) if is_mob else 30, halign='center')
         root.add_widget(self.status_lbl)
-        root.add_widget(BoxLayout(size_hint_y=0.22))
+        root.add_widget(BoxLayout(size_hint_y=0.20))
 
         self.add_widget(root)
-        self.step = 0
-        Clock.schedule_interval(self._animate_loading, 0.18)
+        self.pct = 5
+        self.box_idx = 0
+        Clock.schedule_interval(self._animate_loading, 0.08)
 
     def _animate_loading(self, dt):
-        self.step += 1
-        active_idx = (self.step - 1) % len(self.load_boxes)
+        self.pct = min(100, self.pct + 5)
+        self.pbar.value = self.pct
+        self.box_idx = (self.box_idx + 1) % len(self.load_boxes)
         for i, box in enumerate(self.load_boxes):
-            box.background_color = (1, 0.85, 0, 1) if i == active_idx else (0.15, 0.55, 0.3, 1)
+            box.background_color = (1, 0.85, 0, 1) if i == self.box_idx else (0.15, 0.55, 0.3, 1)
 
-        if self.step == 2:
-            self.pbar.value = 40
-            self.status_lbl.text = 'Preparing Student & Staff Modules... 40%'
-            if not self.manager.has_screen('login'):
-                self.manager.add_widget(LoginScreen(name='login'))
-        elif self.step == 4:
-            self.pbar.value = 75
-            self.status_lbl.text = 'Loading Attendance, MDM & Reports... 75%'
-            if not self.manager.has_screen('dashboard'):
-                self.manager.add_widget(DashboardScreen(name='dashboard'))
-        elif self.step >= 6:
-            self.pbar.value = 100
-            self.status_lbl.text = 'Ready! Opening Login Screen... 100%'
+        if self.pct < 35:
+            self.status_lbl.text = f'Loading School Resources... {self.pct}%'
+        elif self.pct < 65:
+            self.status_lbl.text = f'Preparing Student & Staff Modules... {self.pct}%'
+            if self.pct == 45 and self.manager and not self.manager.has_screen('login'):
+                Clock.schedule_once(lambda d: self.manager.add_widget(LoginScreen(name='login')), 0.01)
+        elif self.pct < 95:
+            self.status_lbl.text = f'Configuring Cloud & Reports... {self.pct}%'
+        else:
+            self.status_lbl.text = 'Ready! Launching School ERP... 100%'
             Clock.unschedule(self._animate_loading)
-            Clock.schedule_once(lambda d: setattr(self.manager, 'current', 'login'), 0.2)
 
+            def _launch_next_screen(d):
+                rem_file = os.path.join(DATA_DIR, 'Remembered_Login.json')
+                if os.path.exists(rem_file):
+                    try:
+                        import json
+                        with open(rem_file, 'r', encoding='utf-8') as fr:
+                            saved_u = json.load(fr)
+                        if saved_u and isinstance(saved_u, dict) and (saved_u.get('Mobile') or saved_u.get('Name')):
+                            App.get_running_app().logged_in_user = saved_u
+                            if not self.manager.has_screen('dashboard'):
+                                self.manager.add_widget(DashboardScreen(name='dashboard'))
+                            self.manager.current = 'dashboard'
+                            return
+                    except Exception:
+                        pass
+                if not self.manager.has_screen('login'):
+                    self.manager.add_widget(LoginScreen(name='login'))
+                self.manager.current = 'login'
+
+            Clock.schedule_once(_launch_next_screen, 0.15)
 
 class SchoolERPApp(App):
     def build(self):
