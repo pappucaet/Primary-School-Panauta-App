@@ -1888,7 +1888,7 @@ class DashboardScreen(Screen):
             return card
 
         def make_gallery_strip(items_list):
-            row_box = BoxLayout(orientation='horizontal', spacing=dp(10) if is_mob else 12, size_hint_y=None, height=dp(155) if is_mob else 122)
+            row_box = BoxLayout(orientation='horizontal', spacing=dp(10) if is_mob else 12, size_hint_y=None, height=dp(155) if is_mob else 110)
             if is_mob:
                 row_box.size_hint_x = None
                 row_box.bind(minimum_width=row_box.setter('width'))
@@ -1907,21 +1907,17 @@ class DashboardScreen(Screen):
             left_panel = BoxLayout(orientation='vertical', spacing=dp(8), size_hint=(1, None))
             left_panel.bind(minimum_height=left_panel.setter('height'))
         else:
-            split_master_box = BoxLayout(orientation='horizontal', spacing=15, padding=10)
-            left_panel = BoxLayout(orientation='vertical', spacing=6, size_hint_x=0.75)
-
-        lbl_wel = Label(text="Welcome to Primary School Panauta", font_size=sp(17) if is_mob else 24, bold=True, color=(0.05, 0.2, 0.4, 1), size_hint_y=None, height=dp(32) if is_mob else 32, halign='left', valign='middle')
-        lbl_wel.bind(size=lbl_wel.setter('text_size'))
-        left_panel.add_widget(lbl_wel)
+            split_master_box = BoxLayout(orientation='horizontal', spacing=15, padding=(10, 6, 10, 8))
+            left_panel = BoxLayout(orientation='vertical', spacing=5, size_hint_x=0.75)
 
         # 📊 [LIVE INSPECTION SUMMARY TABLE - TOP CARD]
         insp_stats = self._compute_live_inspection_stats()
         summary_wrapper = BoxLayout(
             orientation='vertical',
             size_hint_y=None,
-            height=dp(195) if is_mob else 126,
-            spacing=dp(6) if is_mob else 6,
-            padding=dp(6) if is_mob else 6
+            height=dp(195) if is_mob else 130,
+            spacing=dp(6) if is_mob else 5,
+            padding=dp(6) if is_mob else 5
         )
         with summary_wrapper.canvas.before:
             Color(0.04, 0.24, 0.42, 1)
@@ -1931,8 +1927,7 @@ class DashboardScreen(Screen):
             pos=lambda ins, val: setattr(summary_wrapper.bg_r, 'pos', ins.pos)
         )
 
-        # 4-कॉलम की सुंदर बॉर्डर वाली समरी टेबल
-        tbl_grid = GridLayout(cols=2 if is_mob else 4, spacing=(2, 2), size_hint_y=None, height=dp(140) if is_mob else 82)
+        tbl_grid = GridLayout(cols=2 if is_mob else 4, spacing=(2, 2), size_hint_y=None, height=dp(140) if is_mob else 80)
 
         def _make_stat_tile(title_t, val_t, bg_c, val_c=(0.04, 0.22, 0.42, 1)):
             cell = BoxLayout(orientation='vertical', padding=(4, 2))
@@ -1941,8 +1936,8 @@ class DashboardScreen(Screen):
                 cell.r = Rectangle(size=cell.size, pos=cell.pos)
             cell.bind(size=lambda ins, val: setattr(cell.r, 'size', ins.size), pos=lambda ins, val: setattr(cell.r, 'pos', ins.pos))
 
-            l1 = Label(text=title_t, font_size=sp(10) if is_mob else 10.5, bold=True, color=(0.25, 0.25, 0.25, 1), size_hint_y=0.42, halign='center', valign='middle')
-            l2 = Label(text=val_t, font_size=sp(11.5) if is_mob else 12, bold=True, color=val_c, size_hint_y=0.58, halign='center', valign='middle')
+            l1 = Label(text=title_t, font_size=sp(10) if is_mob else 10, bold=True, color=(0.25, 0.25, 0.25, 1), size_hint_y=0.42, halign='center', valign='middle')
+            l2 = Label(text=val_t, font_size=sp(11.5) if is_mob else 11.5, bold=True, color=val_c, size_hint_y=0.58, halign='center', valign='middle')
             l1.bind(size=l1.setter('text_size'))
             l2.bind(size=l2.setter('text_size'))
             cell.add_widget(l1)
@@ -1960,11 +1955,25 @@ class DashboardScreen(Screen):
 
         summary_wrapper.add_widget(tbl_grid)
 
-        # नीचे तीनों त्वरित ऐक्शन बटन (बिना इमोजी डिब्बों के)
-        quick_act_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(38) if is_mob else 34, spacing=dp(8))
-        btn_today_att = Button(text='SCAN TODAY ATTENDANCE', background_normal='', background_color=(0.08, 0.45, 0.78, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
-        btn_insp_pdf = Button(text='PRINT INSPECTION PDF', background_normal='', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
-        btn_wa_alert = Button(text='WHATSAPP PARENT ALERT', background_normal='', background_color=(0.05, 0.60, 0.25, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
+        quick_act_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(44) if is_mob else 34, spacing=dp(6) if is_mob else 8)
+
+        def _make_q_btn(txt, bg_c):
+            b = Button(
+                text=txt,
+                background_normal='',
+                background_color=bg_c,
+                bold=True,
+                font_size=sp(10.5) if is_mob else 11.5,
+                halign='center',
+                valign='middle',
+                padding=(dp(4), dp(2))
+            )
+            b.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(6), ins.height - dp(4))))
+            return b
+
+        btn_today_att = _make_q_btn('SCAN TODAY\nATTENDANCE' if is_mob else 'SCAN TODAY ATTENDANCE', (0.08, 0.45, 0.78, 1))
+        btn_insp_pdf = _make_q_btn('PRINT\nINSPECTION PDF' if is_mob else 'PRINT INSPECTION PDF', (0.85, 0.45, 0.0, 1))
+        btn_wa_alert = _make_q_btn('WHATSAPP\nPARENT ALERT' if is_mob else 'WHATSAPP PARENT ALERT', (0.05, 0.60, 0.25, 1))
 
         btn_today_att.bind(on_press=lambda x: self.open_today_daily_attendance_scanner())
         btn_insp_pdf.bind(on_press=lambda x: self.generate_inspection_summary_pdf())
@@ -1977,12 +1986,12 @@ class DashboardScreen(Screen):
 
         lbl_wel = Label(
             text="Welcome to Primary School Panauta",
-            font_size=sp(17) if is_mob else 20,
+            font_size=sp(19) if is_mob else 19,
             bold=True,
             color=(0.05, 0.2, 0.4, 1),
             size_hint_y=None,
-            height=dp(32) if is_mob else 38,
-            halign='left',
+            height=dp(32) if is_mob else 28,
+            halign='middle',
             valign='middle'
         )
         lbl_wel.bind(size=lbl_wel.setter('text_size'))
@@ -1996,7 +2005,7 @@ class DashboardScreen(Screen):
         ]
         left_panel.add_widget(make_gallery_strip(school_activities))
         
-        lbl_ach = Label(text="SCHOOL HISTORIC ACHIEVEMENTS & GLORY", font_size=sp(12.5) if is_mob else 12, bold=True, color=(0.5, 0.2, 0, 1), size_hint_y=None, height=dp(24) if is_mob else 18, halign='left', valign='middle')
+        lbl_ach = Label(text="SCHOOL HISTORIC ACHIEVEMENTS & GLORY", font_size=sp(12.5) if is_mob else 11.5, bold=True, color=(0.5, 0.2, 0, 1), size_hint_y=None, height=dp(24) if is_mob else 18, halign='left', valign='middle')
         lbl_ach.bind(size=lbl_ach.setter('text_size'))
         left_panel.add_widget(lbl_ach)
         achievements_list = [
@@ -2006,7 +2015,7 @@ class DashboardScreen(Screen):
         ]
         left_panel.add_widget(make_gallery_strip(achievements_list))
         
-        lbl_cmp = Label(text="SCHOOL CAMPUS INFRASTRUCTURE", font_size=sp(12.5) if is_mob else 12, bold=True, color=(0, 0.35, 0.2, 1), size_hint_y=None, height=dp(24) if is_mob else 18, halign='left', valign='middle')
+        lbl_cmp = Label(text="SCHOOL CAMPUS INFRASTRUCTURE", font_size=sp(12.5) if is_mob else 11.5, bold=True, color=(0, 0.35, 0.2, 1), size_hint_y=None, height=dp(24) if is_mob else 18, halign='left', valign='middle')
         lbl_cmp.bind(size=lbl_cmp.setter('text_size'))
         left_panel.add_widget(lbl_cmp)
         campus_list = [
