@@ -1955,10 +1955,26 @@ class DashboardScreen(Screen):
 
         summary_wrapper.add_widget(tbl_grid)
 
-        quick_act_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(38) if is_mob else 32, spacing=dp(8))
-        btn_today_att = Button(text='SCAN TODAY ATTENDANCE', background_normal='', background_color=(0.08, 0.45, 0.78, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
-        btn_insp_pdf = Button(text='PRINT INSPECTION PDF', background_normal='', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
-        btn_wa_alert = Button(text='WHATSAPP PARENT ALERT', background_normal='', background_color=(0.05, 0.60, 0.25, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
+        # नीचे तीनों त्वरित ऐक्शन बटन (मोबाइल पर 2 लाइनों में Wrap ताकि कभी ओवरलैप न हो)
+        quick_act_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(44) if is_mob else 34, spacing=dp(6) if is_mob else 8)
+
+        def _make_wrapped_summary_btn(txt_str, bg_clr):
+            b = Button(
+                text=txt_str,
+                background_normal='',
+                background_color=bg_clr,
+                bold=True,
+                font_size=sp(10.5) if is_mob else 11.5,
+                halign='center',
+                valign='middle',
+                padding=(dp(4), dp(2))
+            )
+            b.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(6), ins.height - dp(4))))
+            return b
+
+        btn_today_att = _make_wrapped_summary_btn('SCAN TODAY\nATTENDANCE' if is_mob else 'SCAN TODAY ATTENDANCE', (0.08, 0.45, 0.78, 1))
+        btn_insp_pdf = _make_wrapped_summary_btn('PRINT\nINSPECTION PDF' if is_mob else 'PRINT INSPECTION PDF', (0.85, 0.45, 0.0, 1))
+        btn_wa_alert = _make_wrapped_summary_btn('WHATSAPP\nPARENT ALERT' if is_mob else 'WHATSAPP PARENT ALERT', (0.05, 0.60, 0.25, 1))
 
         btn_today_att.bind(on_press=lambda x: self.open_today_daily_attendance_scanner())
         btn_insp_pdf.bind(on_press=lambda x: self.generate_inspection_summary_pdf())
