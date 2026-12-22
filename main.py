@@ -2345,8 +2345,8 @@ class DashboardScreen(Screen):
                     for p_im in pages_cp:
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
-
-                    url = f"https://googleapis.com{api_key}"
+                    base_g = "https://generativelanguage" + "about:sanitized"
+                    url = base_g + f"gemini-2.5-flash:generateContent?key={api_key}"
                     req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
                     with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
                         raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
@@ -6017,7 +6017,8 @@ class DashboardScreen(Screen):
                         "generationConfig": {"temperature": 0.1}
                     }
 
-                    url = f"https://googleapis.com{api_key}"
+                    base_g = "https://generativelanguage" + "about:sanitized"
+                    url = base_g + f"gemini-2.5-flash:generateContent?key={api_key}"
                     req = urllib.request.Request(
                         url,
                         data=json.dumps(payload).encode('utf-8'),
@@ -6354,7 +6355,8 @@ class DashboardScreen(Screen):
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
 
-                    url = f"https://googleapis.com{api_key}"
+                    base_g = "https://generativelanguage" + "about:sanitized"
+                    url = base_g + f"gemini-2.5-flash:generateContent?key={api_key}"
                     req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
                     with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
                         raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
@@ -6951,7 +6953,8 @@ class DashboardScreen(Screen):
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
 
-                    url = f"https://googleapis.com{api_key}"
+                    base_g = "https://generativelanguage" + "about:sanitized"
+                    url = base_g + f"gemini-2.5-flash:generateContent?key={api_key}"
                     req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
                     with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
                         raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
@@ -13947,9 +13950,9 @@ class SplashLoadingScreen(Screen):
             Clock.unschedule(self._animate_loading)
 
             def _launch_next_screen(d):
-                rem_file = os.path.join(DATA_DIR, 'Remembered_Login.json')
-                if os.path.exists(rem_file):
-                    try:
+                try:
+                    rem_file = os.path.join(DATA_DIR, 'Remembered_Login.json')
+                    if os.path.exists(rem_file):
                         import json
                         with open(rem_file, 'r', encoding='utf-8') as fr:
                             saved_u = json.load(fr)
@@ -13959,8 +13962,8 @@ class SplashLoadingScreen(Screen):
                                 self.manager.add_widget(DashboardScreen(name='dashboard'))
                             self.manager.current = 'dashboard'
                             return
-                    except Exception:
-                        pass
+                except Exception:
+                    pass
                 if not self.manager.has_screen('login'):
                     self.manager.add_widget(LoginScreen(name='login'))
                 self.manager.current = 'login'
