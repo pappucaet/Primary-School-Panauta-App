@@ -1740,7 +1740,7 @@ class DashboardScreen(Screen):
         self.header.add_widget(user_badge)
             
         self.outer.add_widget(self.header)
-        menu = ['HOME', 'STUDENT REGISTRATION', 'STUDENT ID CARD', 'STUDENT ATTENDANCE', 'MARKS ENTRY', 'RESULTS', 'HEIGHT & WEIGHT', 'D.B.T.', 'MDM', 'STAFF DETAIL', 'S.M.C. MEMBERS', 'COOK DETAILS', 'GRANT DETAILS', 'TRANSFER CERTIFICATE', 'PHOTO GALLERY', 'GOOGLE DRIVE SYNC', 'BACKUP DATA', 'RESTORE DATA', 'LOGOUT']
+        menu = ['HOME', 'STUDENT REGISTRATION', 'STUDENT ID CARD', 'STUDENT ATTENDANCE', 'MARKS ENTRY', 'RESULTS', 'HEIGHT & WEIGHT', 'D.B.T.', 'MDM', 'STAFF DETAIL', 'S.M.C. MEMBERS', 'COOK DETAILS', 'GRANT DETAILS', 'TRANSFER CERTIFICATE', 'PHOTO GALLERY', 'GOOGLE DRIVE SYNC', 'APP UPDATE', 'BACKUP DATA', 'RESTORE DATA', 'LOGOUT']
 
         if is_mob:
             # मोबाइल Portrait मोड: ऊपर क्षैतिज स्क्रॉल मेनू बार + नीचे 100% फुल पेज
@@ -2845,6 +2845,7 @@ class DashboardScreen(Screen):
         elif instance.text == 'GOOGLE DRIVE SYNC': self.open_google_drive_sync_popup()
         elif instance.text == 'BACKUP DATA': self.action_backup_all_data()
         elif instance.text == 'RESTORE DATA': self.action_restore_all_data()
+        elif instance.text == 'APP UPDATE': self.open_app_update_popup()
         else:
             self.content_area.clear_widgets()
             with self.content_area.canvas.before: 
@@ -13940,6 +13941,151 @@ class DashboardScreen(Screen):
 
         btn_push.bind(on_press=_push_drive)
         btn_pull.bind(on_press=_pull_drive)
+        pop.open()
+
+    # 🚀 📲 [IN-APP LIVE APK UPDATER]: 1% से 100% लाइव डाउनलोड प्रतिशत और ऑटो-इंस्टॉल
+    def open_app_update_popup(self):
+        is_mob = (kivy_platform != 'win')
+        UPD_CFG = os.path.join(DATA_DIR, 'App_Update_URL.txt')
+        saved_apk_url = ''
+        if os.path.exists(UPD_CFG):
+            try:
+                with open(UPD_CFG, 'r', encoding='utf-8') as f:
+                    saved_apk_url = f.read().strip()
+            except Exception:
+                pass
+
+        pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(10))
+        lbl_info = Label(
+            text='Paste Direct APK Download Link (Google Drive / GitHub Release):\nApp will download with 1%-100% live progress & launch installer.',
+            color=(1, 1, 1, 1),
+            font_size=sp(12.5) if is_mob else 13,
+            size_hint_y=None,
+            height=dp(50),
+            halign='left'
+        )
+        lbl_info.bind(size=lbl_info.setter('text_size'))
+        pl.add_widget(lbl_info)
+
+        in_apk_url = CustomText(
+            text=saved_apk_url,
+            hint_text='Paste Direct .apk Link here...',
+            multiline=False,
+            size_hint_y=None,
+            height=dp(42)
+        )
+        pl.add_widget(in_apk_url)
+
+        from kivy.uix.progressbar import ProgressBar
+        pbar_upd = ProgressBar(max=100, value=0, size_hint_y=None, height=dp(18))
+        pl.add_widget(pbar_upd)
+
+        lbl_pct = Label(
+            text='Ready to Download: 0%',
+            color=(0.4, 1, 0.5, 1),
+            bold=True,
+            font_size=sp(14) if is_mob else 14,
+            size_hint_y=None,
+            height=dp(28)
+        )
+        pl.add_widget(lbl_pct)
+
+        row_btns = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44))
+        btn_dl_upd = Button(text='DOWNLOAD & INSTALL UPDATE', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.38, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12))
+        row_btns.add_widget(btn_dl_upd)
+        row_btns.add_widget(btn_cls)
+        pl.add_widget(row_btns)
+
+        pop = Popup(
+            title='School ERP App Updater (1% - 100% Live)',
+            content=pl,
+            size_hint=(0.94, 0.58) if is_mob else (0.52, 0.48),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cls.bind(on_press=pop.dismiss)
+
+        def _convert_gdrive_to_direct(u):
+            if 'drive.google' in u and '/d/' in u:
+                try:
+                    fid = u.split('/d/')[1].split('/')[0]
+                    return "https://drive.usercontent" + f"about:sanitized{fid}&export=download&confirm=t"
+                except Exception:
+                    pass
+            return u
+
+        def _start_apk_download(x):
+            raw_u = in_apk_url.text.strip()
+            if not raw_u.startswith('http'):
+                self.popup('Link Required', 'Please paste a valid APK download URL first!')
+                return
+            try:
+                with open(UPD_CFG, 'w', encoding='utf-8') as fw:
+                    fw.write(raw_u)
+            except Exception:
+                pass
+
+            dl_url = _convert_gdrive_to_direct(raw_u)
+            btn_dl_upd.disabled = True
+            lbl_pct.text = 'Connecting to server... 0%'
+
+            def _bg_dl_apk():
+                try:
+                    import ssl, urllib.request
+                    ctx = ssl._create_unverified_context()
+                    req = urllib.request.Request(dl_url, headers={'User-Agent': 'Mozilla/5.0'})
+                    target_dir = PUBLIC_EXPORT_DIR if kivy_platform == 'android' else DATA_DIR
+                    os.makedirs(target_dir, exist_ok=True)
+                    out_apk = os.path.join(target_dir, 'Primary_School_Panauta_Update.apk')
+
+                    with urllib.request.urlopen(req, context=ctx, timeout=120) as resp:
+                        total_bytes = int(resp.headers.get('Content-Length', 0) or 0)
+                        downloaded = 0
+                        chunk_sz = 32768
+                        with open(out_apk, 'wb') as f_out:
+                            while True:
+                                chunk = resp.read(chunk_sz)
+                                if not chunk:
+                                    break
+                                f_out.write(chunk)
+                                downloaded += len(chunk)
+                                if total_bytes > 0:
+                                    pct_now = min(100, int((downloaded * 100) / total_bytes))
+                                    mb_done = downloaded / (1024 * 1024)
+                                    mb_tot = total_bytes / (1024 * 1024)
+                                    Clock.schedule_once(lambda dt, p=pct_now, d=mb_done, t=mb_tot: [
+                                        setattr(pbar_upd, 'value', p),
+                                        setattr(lbl_pct, 'text', f'Downloading Update: {p}%  ({d:.1f} / {t:.1f} MB)')
+                                    ], 0)
+                                else:
+                                    mb_done = downloaded / (1024 * 1024)
+                                    Clock.schedule_once(lambda dt, d=mb_done: setattr(lbl_pct, 'text', f'Downloading... {d:.1f} MB'), 0)
+
+                    def _on_dl_finished(dt):
+                        pbar_upd.value = 100
+                        lbl_pct.text = 'Download Complete: 100%! Launching Installer...'
+                        btn_dl_upd.disabled = False
+                        pop.dismiss()
+                        if kivy_platform == 'android':
+                            open_file_cross_platform(out_apk)
+                        else:
+                            self.popup('Update Downloaded', f'Update file saved at:\n{out_apk}')
+
+                    Clock.schedule_once(_on_dl_finished, 0)
+                except Exception as ex:
+                    err_m = str(ex)
+                    Clock.schedule_once(lambda dt: [
+                        setattr(btn_dl_upd, 'disabled', False),
+                        setattr(lbl_pct, 'text', 'Download Failed!'),
+                        self.popup('Update Error', f'Could not download update:\n{err_m}')
+                    ], 0)
+
+            import threading
+            threading.Thread(target=_bg_dl_apk, daemon=True).start()
+
+        btn_dl_upd.bind(on_press=_start_apk_download)
         pop.open()
 
 class SplashLoadingScreen(Screen):
