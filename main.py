@@ -1888,7 +1888,7 @@ class DashboardScreen(Screen):
             return card
 
         def make_gallery_strip(items_list):
-            row_box = BoxLayout(orientation='horizontal', spacing=dp(10) if is_mob else 12, size_hint_y=None, height=dp(155) if is_mob else 110)
+            row_box = BoxLayout(orientation='horizontal', spacing=dp(10) if is_mob else 12, size_hint_y=None, height=dp(155) if is_mob else 114)
             if is_mob:
                 row_box.size_hint_x = None
                 row_box.bind(minimum_width=row_box.setter('width'))
@@ -1915,7 +1915,7 @@ class DashboardScreen(Screen):
         summary_wrapper = BoxLayout(
             orientation='vertical',
             size_hint_y=None,
-            height=dp(195) if is_mob else 130,
+            height=dp(195) if is_mob else 122,
             spacing=dp(6) if is_mob else 5,
             padding=dp(6) if is_mob else 5
         )
@@ -1955,25 +1955,10 @@ class DashboardScreen(Screen):
 
         summary_wrapper.add_widget(tbl_grid)
 
-        quick_act_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(44) if is_mob else 34, spacing=dp(6) if is_mob else 8)
-
-        def _make_q_btn(txt, bg_c):
-            b = Button(
-                text=txt,
-                background_normal='',
-                background_color=bg_c,
-                bold=True,
-                font_size=sp(10.5) if is_mob else 11.5,
-                halign='center',
-                valign='middle',
-                padding=(dp(4), dp(2))
-            )
-            b.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(6), ins.height - dp(4))))
-            return b
-
-        btn_today_att = _make_q_btn('SCAN TODAY\nATTENDANCE' if is_mob else 'SCAN TODAY ATTENDANCE', (0.08, 0.45, 0.78, 1))
-        btn_insp_pdf = _make_q_btn('PRINT\nINSPECTION PDF' if is_mob else 'PRINT INSPECTION PDF', (0.85, 0.45, 0.0, 1))
-        btn_wa_alert = _make_q_btn('WHATSAPP\nPARENT ALERT' if is_mob else 'WHATSAPP PARENT ALERT', (0.05, 0.60, 0.25, 1))
+        quick_act_row = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(38) if is_mob else 32, spacing=dp(8))
+        btn_today_att = Button(text='SCAN TODAY ATTENDANCE', background_normal='', background_color=(0.08, 0.45, 0.78, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
+        btn_insp_pdf = Button(text='PRINT INSPECTION PDF', background_normal='', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
+        btn_wa_alert = Button(text='WHATSAPP PARENT ALERT', background_normal='', background_color=(0.05, 0.60, 0.25, 1), bold=True, font_size=sp(11) if is_mob else 11.5)
 
         btn_today_att.bind(on_press=lambda x: self.open_today_daily_attendance_scanner())
         btn_insp_pdf.bind(on_press=lambda x: self.generate_inspection_summary_pdf())
@@ -1986,12 +1971,12 @@ class DashboardScreen(Screen):
 
         lbl_wel = Label(
             text="Welcome to Primary School Panauta",
-            font_size=sp(19) if is_mob else 19,
+            font_size=sp(17) if is_mob else 19,
             bold=True,
             color=(0.05, 0.2, 0.4, 1),
             size_hint_y=None,
             height=dp(32) if is_mob else 28,
-            halign='middle',
+            halign='left',
             valign='middle'
         )
         lbl_wel.bind(size=lbl_wel.setter('text_size'))
@@ -2345,8 +2330,8 @@ class DashboardScreen(Screen):
                     for p_im in pages_cp:
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
-                    base_g = "https://generativelanguage" + "about:sanitized"
-                    url = base_g + f"gemini-2.5-flash:generateContent?key={api_key}"
+
+                    url = f"https://googleapis.com{api_key}"
                     req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
                     with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
                         raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
@@ -6017,8 +6002,7 @@ class DashboardScreen(Screen):
                         "generationConfig": {"temperature": 0.1}
                     }
 
-                    base_g = "https://generativelanguage" + "about:sanitized"
-                    url = base_g + f"gemini-2.5-flash:generateContent?key={api_key}"
+                    url = f"https://googleapis.com{api_key}"
                     req = urllib.request.Request(
                         url,
                         data=json.dumps(payload).encode('utf-8'),
@@ -6355,8 +6339,7 @@ class DashboardScreen(Screen):
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
 
-                    base_g = "https://generativelanguage" + "about:sanitized"
-                    url = base_g + f"gemini-2.5-flash:generateContent?key={api_key}"
+                    url = f"https://googleapis.com{api_key}"
                     req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
                     with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
                         raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
@@ -6953,8 +6936,7 @@ class DashboardScreen(Screen):
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
 
-                    base_g = "https://generativelanguage" + "about:sanitized"
-                    url = base_g + f"gemini-2.5-flash:generateContent?key={api_key}"
+                    url = f"https://googleapis.com{api_key}"
                     req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
                     with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
                         raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
@@ -13950,9 +13932,9 @@ class SplashLoadingScreen(Screen):
             Clock.unschedule(self._animate_loading)
 
             def _launch_next_screen(d):
-                try:
-                    rem_file = os.path.join(DATA_DIR, 'Remembered_Login.json')
-                    if os.path.exists(rem_file):
+                rem_file = os.path.join(DATA_DIR, 'Remembered_Login.json')
+                if os.path.exists(rem_file):
+                    try:
                         import json
                         with open(rem_file, 'r', encoding='utf-8') as fr:
                             saved_u = json.load(fr)
@@ -13962,8 +13944,8 @@ class SplashLoadingScreen(Screen):
                                 self.manager.add_widget(DashboardScreen(name='dashboard'))
                             self.manager.current = 'dashboard'
                             return
-                except Exception:
-                    pass
+                    except Exception:
+                        pass
                 if not self.manager.has_screen('login'):
                     self.manager.add_widget(LoginScreen(name='login'))
                 self.manager.current = 'login'
