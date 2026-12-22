@@ -1,4 +1,5 @@
 import os
+os.environ['KIVY_TEXT'] = 'pango'
 import sys
 import shutil
 
@@ -767,14 +768,24 @@ if _pdf_hindi_path:
         print("PDF Hindi Font Error:", str(_f_err))
         MY_PROJECT_FONT = 'Helvetica-Bold'
 
-    # 2. पूरी Kivy ऐप की स्क्रीन (Labels, Buttons, TextInputs, Popups) के लिए हिंदी फ़ॉन्ट लागू करना
+    # 2. पूरी Kivy ऐप के लिए असली Regular + Bold फ़ॉन्ट रजिस्टर करना
+    _bold_hindi_path = _pdf_hindi_path
+    for _bp in [
+        get_exe_safe_path('NirmalaB.ttf'),
+        os.path.join(os.environ.get('WINDIR', 'C:\\Windows'), 'Fonts', 'NirmalaB.ttf'),
+        '/system/fonts/NotoSansDevanagari-Bold.ttf'
+    ]:
+        if os.path.exists(_bp):
+            _bold_hindi_path = _bp
+            break
+
     try:
         LabelBase.register(
             name='Roboto',
             fn_regular=_pdf_hindi_path,
-            fn_bold=_pdf_hindi_path,
+            fn_bold=_bold_hindi_path,
             fn_italic=_pdf_hindi_path,
-            fn_bolditalic=_pdf_hindi_path
+            fn_bolditalic=_bold_hindi_path
         )
     except Exception as _kv_err:
         print("Kivy UI Hindi Font Error:", str(_kv_err))
@@ -1944,15 +1955,15 @@ class DashboardScreen(Screen):
 
         tbl_grid = GridLayout(cols=2 if is_mob else 4, spacing=(2, 2), size_hint_y=None, height=dp(140) if is_mob else 80)
 
-        def _make_stat_tile(title_t, val_t, bg_c, val_c=(0.04, 0.22, 0.42, 1)):
+        def _make_stat_tile(title_t, val_t, bg_c, val_c=(0.02, 0.16, 0.36, 1)):
             cell = BoxLayout(orientation='vertical', padding=(4, 2))
             with cell.canvas.before:
                 Color(*bg_c)
                 cell.r = Rectangle(size=cell.size, pos=cell.pos)
             cell.bind(size=lambda ins, val: setattr(cell.r, 'size', ins.size), pos=lambda ins, val: setattr(cell.r, 'pos', ins.pos))
 
-            l1 = Label(text=title_t, font_size=sp(10) if is_mob else 10, bold=True, color=(0.25, 0.25, 0.25, 1), size_hint_y=0.42, halign='center', valign='middle')
-            l2 = Label(text=val_t, font_size=sp(11.5) if is_mob else 11.5, bold=True, color=val_c, size_hint_y=0.58, halign='center', valign='middle')
+            l1 = Label(text=f"[b]{title_t}[/b]", markup=True, font_size=sp(10.5) if is_mob else 10.5, bold=True, color=(0.12, 0.12, 0.12, 1), size_hint_y=0.42, halign='center', valign='middle')
+            l2 = Label(text=f"[b]{val_t}[/b]", markup=True, font_size=sp(12.5) if is_mob else 12.5, bold=True, color=val_c, size_hint_y=0.58, halign='center', valign='middle')
             l1.bind(size=l1.setter('text_size'))
             l2.bind(size=l2.setter('text_size'))
             cell.add_widget(l1)
@@ -2727,16 +2738,46 @@ class DashboardScreen(Screen):
         st_holder = {'name': '', 'father': '', 'cls': '', 'mob': ''}
 
         def _build_template(m_type):
+            from datetime import datetime
+            today_d = datetime.today().strftime('%d-%m-%Y')
             nm = st_holder['name'] or 'Student'
             fn = st_holder['father'] or 'Guardian'
             cl = st_holder['cls'] or ''
+
+            header_blk = (
+                "🏫 *प्राथमिक विद्यालय पनौटा*\n"
+                "📍 वज़ीरगंज, बदायूँ (उ.प्र.)\n"
+                f"📅 दिनांक: *{today_d}*\n"
+                "━━━━━━━━━━━━━━━━━━━━\n\n"
+                f"आदरणीय *{fn}* जी,\n"
+            )
+            footer_blk = (
+                "\n\n━━━━━━━━━━━━━━━━━━━━\n"
+                "✍️ *प्रधानाध्यापक*\n"
+                "प्राथमिक विद्यालय पनौटा (बदायूँ)"
+            )
+
             if 'Absentee' in m_type:
-                return f"आदरणीय {fn} जी, आपका पाल्य {nm} ({cl}) आज प्राथमिक विद्यालय पनौटा में अनुपस्थित है। कृपया नियमित रूप से विद्यालय भेजें। - प्रधानाध्यापक, प्रा.वि. पनौटा"
+                body = (
+                    f"सादर अवगत कराना है कि आपका पाल्य:\n"
+                    f"• *छात्र/छात्रा:* {nm}\n"
+                    f"• *कक्षा:* {cl}\n\n"
+                    f"आज विद्यालय में *अनुपस्थित* है। बच्चों की बेहतर पढ़ाई के लिए कृपया प्रतिदिन समय से विद्यालय भेजें।"
+                )
             elif 'PTM' in m_type:
-                return f"आदरणीय {fn} जी, {nm} ({cl}) की शैक्षणिक प्रगति हेतु विद्यालय में अभिभावक-शिक्षक बैठक (PTM) आयोजित है। कृपया समय से उपस्थित हों। - प्रा.वि. पनौटा"
+                body = (
+                    f"आपके पाल्य *{nm}* (कक्षा: *{cl}*) की शैक्षणिक प्रगति पर चर्चा हेतु विद्यालय में *अभिभावक-शिक्षक बैठक (PTM)* आयोजित की गई है।\n\n"
+                    f"कृपया बैठक में समय से अवश्य प्रतिभाग करें।"
+                )
             elif 'Aadhaar' in m_type:
-                return f"आदरणीय {fn} जी, कृपया {nm} ({cl}) की APAAR ID व DBT सत्यापन हेतु आधार कार्ड की प्रति शीघ्र विद्यालय में जमा करा दें। - प्रा.वि. पनौटा"
-            return f"आदरणीय {fn} जी, प्राथमिक विद्यालय पनौटा से सूचना: "
+                body = (
+                    f"आपके पाल्य *{nm}* (कक्षा: *{cl}*) की *APAAR ID* एवं *DBT सत्यापन* प्रक्रिया पूर्ण करने हेतु आवश्यक दस्तावेज़ लंबित हैं।\n\n"
+                    f"कृपया छात्र/छात्रा के *आधार कार्ड* की छायाप्रति शीघ्र विद्यालय में जमा करा दें।"
+                )
+            else:
+                body = f"आपके पाल्य *{nm}* (कक्षा: *{cl}*) के संबंध में आवश्यक सूचना:\n"
+
+            return header_blk + body + footer_blk
 
         def _fetch_st_for_wa(x):
             sr_q = in_sr.text.strip()
