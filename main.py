@@ -1,5 +1,5 @@
 import os
-os.environ['KIVY_TEXT'] = 'pango'
+#os.environ['KIVY_TEXT'] = 'pango'
 import sys
 import shutil
 
@@ -14011,7 +14011,7 @@ class DashboardScreen(Screen):
             if 'drive.google' in u and '/d/' in u:
                 try:
                     fid = u.split('/d/')[1].split('/')[0]
-                    return "https://drive.usercontent" + f"about:sanitized{fid}&export=download&confirm=t"
+                    return f"https://google.com{fid}&export=download&confirm=t"
                 except Exception:
                     pass
             return u
