@@ -723,8 +723,9 @@ import os
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfbase.pdfmetrics import registerFontFamily
+from kivy.core.text import LabelBase
 
-# विंडोज़ और Android दोनों के लिए सुरक्षित हिंदी-इंग्लिश फ़ॉन्ट इंजन (Regular + Bold Family सहित)
+# विंडोज़ और Android दोनों के लिए सुरक्षित हिंदी-इंग्लिश फ़ॉन्ट इंजन (PDF + Kivy UI दोनों के लिए)
 MY_PROJECT_FONT = 'Helvetica-Bold'
 _pdf_hindi_path = ""
 
@@ -740,6 +741,7 @@ if kivy_platform == 'win':
 else:
     for _fp in [
         get_exe_safe_path('Nirmala.ttf'),
+        '/system/fonts/NotoSansDevanagari-VF.ttf',
         '/system/fonts/NotoSansDevanagari-Regular.ttf',
         '/system/fonts/NotoSansDevanagariUI-Regular.ttf',
         '/system/fonts/DroidSansDevanagari.ttf'
@@ -749,6 +751,7 @@ else:
             break
 
 if _pdf_hindi_path:
+    # 1. PDF (ReportLab) के लिए हिंदी फ़ॉन्ट रजिस्टर करना
     try:
         pdfmetrics.registerFont(TTFont('NirmalaHindi', _pdf_hindi_path))
         pdfmetrics.registerFont(TTFont('NirmalaHindi-Bold', _pdf_hindi_path))
@@ -763,6 +766,18 @@ if _pdf_hindi_path:
     except Exception as _f_err:
         print("PDF Hindi Font Error:", str(_f_err))
         MY_PROJECT_FONT = 'Helvetica-Bold'
+
+    # 2. पूरी Kivy ऐप की स्क्रीन (Labels, Buttons, TextInputs, Popups) के लिए हिंदी फ़ॉन्ट लागू करना
+    try:
+        LabelBase.register(
+            name='Roboto',
+            fn_regular=_pdf_hindi_path,
+            fn_bold=_pdf_hindi_path,
+            fn_italic=_pdf_hindi_path,
+            fn_bolditalic=_pdf_hindi_path
+        )
+    except Exception as _kv_err:
+        print("Kivy UI Hindi Font Error:", str(_kv_err))
 
 # =========================================================================
 from datetime import datetime
@@ -1915,7 +1930,7 @@ class DashboardScreen(Screen):
         summary_wrapper = BoxLayout(
             orientation='vertical',
             size_hint_y=None,
-            height=dp(195) if is_mob else 122,
+            height=dp(210) if is_mob else 122,
             spacing=dp(6) if is_mob else 5,
             padding=dp(6) if is_mob else 5
         )
