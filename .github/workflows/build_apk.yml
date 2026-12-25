@@ -47,8 +47,21 @@ jobs:
         run: |
           yes | buildozer -v android debug
 
-      - name: Upload APK Artifact
+      - name: Generate Fixed Keystore (If Missing) & Sign APK
+        run: |
+          if [ ! -f school_release.keystore ]; then
+            keytool -genkey -v -keystore school_release.keystore -alias panauta_key -keyalg RSA -keysize 2048 -validity 10000 -storepass panauta123 -keypass panauta123 -dname "CN=Primary School Panauta, OU=Education, O=Basic Shiksha, L=Budaun, S=UP, C=IN"
+          fi
+          BUILD_TOOLS="$HOME/.buildozer/android/platform/android-sdk/build-tools/34.0.0"
+          RAW_APK=$(find bin -name "*.apk" | head -n 1)
+          $BUILD_TOOLS/zipalign -v -p 4 "$RAW_APK" bin/aligned_app.apk
+          $BUILD_TOOLS/apksigner sign --ks school_release.keystore --ks-key-alias panauta_key --ks-pass pass:panauta123 --key-pass pass:panauta123 --out bin/Primary_School_Panauta_Signed.apk bin/aligned_app.apk
+          rm -f "$RAW_APK" bin/aligned_app.apk
+
+      - name: Upload Signed APK & Keystore Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Primary-School-Panauta-APK
-          path: bin/*.apk
+          name: Primary-School-Panauta-Signed-Build
+          path: |
+            bin/Primary_School_Panauta_Signed.apk
+            school_release.keystore
