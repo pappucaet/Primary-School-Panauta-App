@@ -11,7 +11,17 @@ from kivy.metrics import dp, sp
 from kivy.clock import Clock
 
 if kivy_platform == 'win':
-    Window.maximize()
+    try:
+        import ctypes
+        from ctypes import wintypes
+        rect = wintypes.RECT()
+        ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0)  # SPI_GETWORKAREA (Taskbar छोड़कर)
+        Window.borderless = True
+        Window.left = rect.left
+        Window.top = rect.top
+        Window.size = (rect.right - rect.left, rect.bottom - rect.top)
+    except Exception:
+        Window.maximize()
 else:
     Window.softinput_mode = 'below_target'
 
@@ -28,6 +38,22 @@ def get_exe_safe_path(filename):
             if os.path.exists(full_path):
                 return full_path
     return filename
+
+def resolve_local_photo_path(saved_path, default_folder=""):
+    if not saved_path or str(saved_path).strip().lower() in ['nan', 'none', '']:
+        return ""
+    clean_p = str(saved_path).strip().replace('\\', '/')
+    if os.path.exists(clean_p):
+        return os.path.abspath(clean_p)
+    base_name = os.path.basename(clean_p)
+    search_dirs = [default_folder] if default_folder else []
+    search_dirs.extend(['SMC_Photos', 'Cook_Photos', 'School_Photo_Gallery', 'student_photos', 'staff_photos', 'Bulletin_Uploads'])
+    for d in search_dirs:
+        if d:
+            candidate = os.path.join(d, base_name)
+            if os.path.exists(candidate):
+                return os.path.abspath(candidate)
+    return ""
 
 if kivy_platform == 'android':
     try:
@@ -1013,8 +1039,7 @@ try:
     import openpyxl
 except ImportError:
     import openpyxl
-if kivy_platform == 'win':
-    Window.size = (1180, 750)
+
 EXCEL_FILE = 'Student_Database.xlsx'
 MARKS_FILE = 'Marks_Database.xlsx'
 ATTENDANCE_FILE = 'Attendance_Database.xlsx'
@@ -1200,44 +1225,107 @@ class LoginScreen(Screen):
         os.makedirs(self.USER_PHOTO_DIR, exist_ok=True)
         self.login_direct_photo_path = ""
 
-        main = BoxLayout(orientation='vertical', padding=dp(12) if is_mob else 20)
+        from kivy.graphics import RoundedRectangle
+
+        main = BoxLayout(orientation='vertical', padding=dp(12) if is_mob else 30)
         with main.canvas.before:
-            Color(0.93, 0.94, 0.96, 1)
+            # गहरा रॉयल नेवी-स्लेट बैकग्राउंड
+            Color(0.06, 0.12, 0.22, 1)
             self.bg = Rectangle(size=Window.size, pos=main.pos)
         main.bind(size=lambda ins, val: setattr(self.bg, 'size', ins.size), pos=lambda ins, val: setattr(self.bg, 'pos', main.pos))
 
         if is_mob:
-            card = BoxLayout(orientation='vertical', padding=(dp(18), dp(16)), spacing=dp(8), size_hint=(0.96, 0.97), pos_hint={'center_x': 0.5, 'center_y': 0.5})
+            shell = BoxLayout(orientation='vertical', size_hint=(0.96, 0.96), pos_hint={'center_x': 0.5, 'center_y': 0.5})
         else:
-            card = BoxLayout(orientation='vertical', padding=(40, 20, 40, 20), spacing=9, size_hint=(None, None), size=(510, 680), pos_hint={'center_x': 0.5, 'center_y': 0.5})
-        with card.canvas.before:
-            Color(1, 1, 1, 1)
-            self.cd = Rectangle(size=card.size, pos=card.pos)
-        card.bind(size=lambda ins, val: setattr(self.cd, 'size', ins.size), pos=lambda ins, val: setattr(self.cd, 'pos', ins.pos))
+            # डेस्कटॉप पर 2-पैनल प्रीमियम कार्ड (बाईं तरफ स्कूल ब्रांडिंग, दाईं तरफ लॉगिन फॉर्म)
+            shell = BoxLayout(orientation='horizontal', size_hint=(None, None), size=(920, 600), pos_hint={'center_x': 0.5, 'center_y': 0.5})
 
-        top_avatar_row = BoxLayout(orientation='horizontal', size_hint=(None, None), size=(dp(150), dp(96)) if is_mob else (165, 108), spacing=dp(8), pos_hint={'center_x': 0.5})
+        with shell.canvas.before:
+            Color(1, 1, 1, 1)
+            self.sh_rect = RoundedRectangle(size=shell.size, pos=shell.pos, radius=[18])
+        shell.bind(size=lambda ins, val: setattr(self.sh_rect, 'size', ins.size), pos=lambda ins, val: setattr(self.sh_rect, 'pos', ins.pos))
+
+        # 🏛️ बायाँ ब्रांड पैनल (केवल डेस्कटॉप पर दिखेगा)
+        if not is_mob:
+            left_brand = BoxLayout(orientation='vertical', size_hint_x=0.45, padding=(28, 35, 28, 30), spacing=12)
+            with left_brand.canvas.before:
+                Color(0.01, 0.34, 0.18, 1)
+                self.lb_rect = RoundedRectangle(size=left_brand.size, pos=left_brand.pos, radius=[18, 0, 0, 18])
+            left_brand.bind(size=lambda ins, val: setattr(self.lb_rect, 'size', ins.size), pos=lambda ins, val: setattr(self.lb_rect, 'pos', ins.pos))
+
+            logos_row = BoxLayout(orientation='horizontal', size_hint=(None, None), size=(170, 78), spacing=18, pos_hint={'center_x': 0.5})
+            b_logo = get_exe_safe_path('basic.png')
+            s_logo = get_exe_safe_path('logo.png')
+            if os.path.exists(b_logo):
+                logos_row.add_widget(Image(source=b_logo, size_hint=(None, None), size=(75, 75), allow_stretch=True))
+            if os.path.exists(s_logo):
+                logos_row.add_widget(Image(source=s_logo, size_hint=(None, None), size=(75, 75), allow_stretch=True))
+            left_brand.add_widget(logos_row)
+
+            lbl_b1 = Label(text='BASIC SHIKSHA PARISHAD, U.P.', font_size=12, bold=True, color=(1, 0.88, 0.2, 1), size_hint_y=None, height=22, halign='center')
+            lbl_b2 = Label(text='PRIMARY SCHOOL\nPANAUTA', font_size=26, bold=True, color=(1, 1, 1, 1), size_hint_y=None, height=72, halign='center')
+            lbl_b3 = Label(text='UDISE: 09191204201\nBlock: Wazirganj, Dist: Budaun (243601)', font_size=13, bold=True, color=(0.82, 0.96, 0.88, 1), size_hint_y=None, height=44, halign='center')
+            left_brand.add_widget(lbl_b1)
+            left_brand.add_widget(lbl_b2)
+            left_brand.add_widget(lbl_b3)
+
+            # फीचर हाइलाइट बॉक्स
+            feat_box = BoxLayout(orientation='vertical', padding=(14, 12), spacing=6, size_hint_y=None, height=175)
+            with feat_box.canvas.before:
+                Color(0.0, 0.24, 0.12, 0.85)
+                feat_box.f_rect = RoundedRectangle(size=feat_box.size, pos=feat_box.pos, radius=[12])
+            feat_box.bind(size=lambda ins, val: setattr(feat_box.f_rect, 'size', ins.size), pos=lambda ins, val: setattr(feat_box.f_rect, 'pos', ins.pos))
+
+            features_txt = [
+                "✔  Student Profile & Auto-Promotion",
+                "✔  Monthly Attendance & Report Cards",
+                "✔  DBT, MDM & PFMS Grant Ledgers",
+                "✔  Auto T.C., SMC, Cook & Staff Hub",
+                "✔  Cloud Google Drive Sync & Backup"
+            ]
+            for ft in features_txt:
+                fl = Label(text=ft, font_size=12.5, bold=True, color=(0.95, 0.98, 0.95, 1), halign='left', valign='middle')
+                fl.bind(size=fl.setter('text_size'))
+                feat_box.add_widget(fl)
+            left_brand.add_widget(feat_box)
+            left_brand.add_widget(BoxLayout())
+
+            dev_lbl = Label(text="Designed & Developed by:\nMr. Pappu Singh (A.T.) | Mob: 9458500800", font_size=11.5, bold=True, color=(1, 0.92, 0.55, 1), halign='center', size_hint_y=None, height=36)
+            left_brand.add_widget(dev_lbl)
+            shell.add_widget(left_brand)
+
+        # 🔐 दायाँ लॉगिन कार्ड पैनल
+        card = BoxLayout(orientation='vertical', padding=(dp(18), dp(14)) if is_mob else (38, 24, 38, 22), spacing=dp(8) if is_mob else 9, size_hint_x=1 if is_mob else 0.55)
+
+        top_avatar_row = BoxLayout(orientation='horizontal', size_hint=(None, None), size=(dp(150), dp(92)) if is_mob else (160, 96), spacing=dp(8), pos_hint={'center_x': 0.5})
         default_logo = get_exe_safe_path('logo.png')
-        self.login_user_photo = Image(source=default_logo if os.path.exists(default_logo) else '', size_hint=(None, None), size=(dp(88), dp(94)) if is_mob else (98, 105), allow_stretch=True, keep_ratio=False)
+        self.login_user_photo = Image(source=default_logo if os.path.exists(default_logo) else '', size_hint=(None, None), size=(dp(88), dp(90)) if is_mob else (92, 94), allow_stretch=True, keep_ratio=False)
         top_avatar_row.add_widget(self.login_user_photo)
 
-        mini_cam_box = BoxLayout(orientation='vertical', size_hint=(None, None), size=(dp(52), dp(94)) if is_mob else (56, 105), spacing=dp(4), padding=(0, dp(8)))
-        btn_mini_cam = Button(text='CAM', font_size=sp(10.5) if is_mob else 10, bold=True, background_color=(0.05, 0.45, 0.7, 1))
-        btn_mini_gal = Button(text='GAL', font_size=sp(10.5) if is_mob else 10, bold=True, background_color=(0.2, 0.25, 0.3, 1))
+        mini_cam_box = BoxLayout(orientation='vertical', size_hint=(None, None), size=(dp(52), dp(90)) if is_mob else (54, 94), spacing=dp(6), padding=(0, dp(8)))
+        btn_mini_cam = Button(text='CAM', font_size=sp(10.5) if is_mob else 10.5, bold=True, background_normal='', background_color=(0.06, 0.45, 0.78, 1))
+        btn_mini_gal = Button(text='GAL', font_size=sp(10.5) if is_mob else 10.5, bold=True, background_normal='', background_color=(0.22, 0.28, 0.36, 1))
         mini_cam_box.add_widget(btn_mini_cam); mini_cam_box.add_widget(btn_mini_gal)
         top_avatar_row.add_widget(mini_cam_box)
         card.add_widget(top_avatar_row)
 
-        self.lbl_welcome_user = Label(text='PRIMARY SCHOOL PANAUTA', font_size=sp(19) if is_mob else 22, bold=True, color=(0.02, 0.4, 0.15, 1), size_hint_y=None, height=dp(26) if is_mob else 28, halign='center')
-        self.lbl_school_sub = Label(text='School ERP & Management Portal', font_size=sp(12.5) if is_mob else 13.5, bold=True, color=(0.25, 0.35, 0.3, 1), size_hint_y=None, height=dp(20) if is_mob else 22, halign='center')
+        self.lbl_welcome_user = Label(text='PRIMARY SCHOOL PANAUTA' if is_mob else 'PORTAL SIGN IN', font_size=sp(18) if is_mob else 22, bold=True, color=(0.04, 0.22, 0.42, 1), size_hint_y=None, height=dp(26) if is_mob else 28, halign='center')
+        self.lbl_school_sub = Label(text='Enter credentials to access School ERP Dashboard', font_size=sp(12) if is_mob else 13, bold=True, color=(0.35, 0.42, 0.48, 1), size_hint_y=None, height=dp(20) if is_mob else 20, halign='center')
         card.add_widget(self.lbl_welcome_user); card.add_widget(self.lbl_school_sub)
 
-        card.add_widget(Label(text='Mobile Number (or Admin ID)', font_size=sp(14) if is_mob else 13.5, bold=True, color=(0, 0, 0, 1), size_hint_y=None, height=dp(22) if is_mob else 22, halign='left'))
-        self.username = TextInput(multiline=False, size_hint_y=None, height=dp(44) if is_mob else 40, hint_text='Enter 10-digit Mobile No.', font_size=sp(15) if is_mob else 15, padding=[dp(10), dp(10)], background_color=(0.95, 0.97, 0.95, 1))
+        lbl_u = Label(text='Mobile Number (or Admin ID)', font_size=sp(13.5) if is_mob else 13, bold=True, color=(0.1, 0.15, 0.2, 1), size_hint_y=None, height=dp(22) if is_mob else 20, halign='left')
+        lbl_u.bind(size=lbl_u.setter('text_size'))
+        card.add_widget(lbl_u)
+        self.username = TextInput(multiline=False, write_tab=False, size_hint_y=None, height=dp(44) if is_mob else 42, hint_text='Enter 10-digit Mobile No. or admin', font_size=sp(15) if is_mob else 15, padding=[dp(12), dp(10)], background_normal='', background_color=(0.93, 0.96, 0.99, 1), foreground_color=(0.05, 0.1, 0.2, 1))
         card.add_widget(self.username)
 
-        card.add_widget(Label(text='Password', font_size=sp(14) if is_mob else 13.5, bold=True, color=(0, 0, 0, 1), size_hint_y=None, height=dp(22) if is_mob else 22, halign='left'))
-        self.password = TextInput(password=True, multiline=False, size_hint_y=None, height=dp(44) if is_mob else 40, hint_text='Enter Password', font_size=sp(15) if is_mob else 15, padding=[dp(10), dp(10)], background_color=(0.95, 0.97, 0.95, 1))
+        lbl_p = Label(text='Password', font_size=sp(13.5) if is_mob else 13, bold=True, color=(0.1, 0.15, 0.2, 1), size_hint_y=None, height=dp(22) if is_mob else 20, halign='left')
+        lbl_p.bind(size=lbl_p.setter('text_size'))
+        card.add_widget(lbl_p)
+        self.password = TextInput(password=True, multiline=False, write_tab=False, size_hint_y=None, height=dp(44) if is_mob else 42, hint_text='Enter Password', font_size=sp(15) if is_mob else 15, padding=[dp(12), dp(10)], background_normal='', background_color=(0.93, 0.96, 0.99, 1), foreground_color=(0.05, 0.1, 0.2, 1))
+        self.password.bind(on_text_validate=self.validate)
         card.add_widget(self.password)
+
         def on_login_mobile_change(inst, val):
             mb = val.strip()
             if len(mb) == 10 and os.path.exists(self.USERS_FILE):
@@ -1253,7 +1341,7 @@ class LoginScreen(Screen):
                             return
                 except Exception: pass
             if not self.login_direct_photo_path:
-                self.lbl_welcome_user.text = 'PRIMARY SCHOOL PANAUTA'
+                self.lbl_welcome_user.text = 'PRIMARY SCHOOL PANAUTA' if is_mob else 'PORTAL SIGN IN'
                 if os.path.exists(default_logo):
                     self.login_user_photo.source = default_logo; self.login_user_photo.reload()
 
@@ -1272,38 +1360,104 @@ class LoginScreen(Screen):
                         rows_u = []
                         for _, r in df_u.iterrows():
                             rd = dict(r)
-                            if str(rd.get('Mobile', '')).strip().replace('.0', '') == mb: rd['Photo'] = comp_p
+                            if str(rd.get('Mobile', '')).strip().replace('.0', '') == mb:
+                                rd['Photo'] = comp_p
                             rows_u.append(rd)
                         pd.DataFrame(rows_u, columns=df_u.columns).to_excel(self.USERS_FILE, index=False)
-                    except Exception: pass
+                    except Exception:
+                        pass
 
         btn_mini_cam.bind(on_press=lambda x: select_file_cross_platform("Select Photo", [("Images", "*.png *.jpg *.jpeg")], _set_login_photo) if kivy_platform == 'win' else capture_mobile_camera_safe(os.path.abspath(os.path.join(self.USER_PHOTO_DIR, f"user_{self.username.text.strip() or 'quick'}.jpg")), _set_login_photo, self._msg_popup))
         btn_mini_gal.bind(on_press=lambda x: select_file_cross_platform("Select Photo", [("Images", "*.png *.jpg *.jpeg")], _set_login_photo))
 
         btns = BoxLayout(spacing=dp(10) if is_mob else 12, size_hint_y=None, height=dp(46) if is_mob else 44)
-        b1 = Button(text='Sign In (Password)', background_color=(0.05, 0.55, 0.25, 1), font_size=sp(14) if is_mob else 14, bold=True)
+        b1 = Button(text='SIGN IN (PASSWORD)', background_normal='', background_color=(0.04, 0.56, 0.26, 1), font_size=sp(13.5) if is_mob else 13.5, bold=True)
         b1.bind(on_press=self.validate)
-        b_otp = Button(text='Login via OTP', background_color=(0.04, 0.45, 0.52, 1), font_size=sp(14) if is_mob else 14, bold=True)
+        b_otp = Button(text='LOGIN VIA OTP', background_normal='', background_color=(0.05, 0.45, 0.68, 1), font_size=sp(13.5) if is_mob else 13.5, bold=True)
         b_otp.bind(on_press=self.open_otp_login_popup)
         btns.add_widget(b1); btns.add_widget(b_otp)
         card.add_widget(btns)
 
         auth_links = BoxLayout(spacing=dp(8) if is_mob else 10, size_hint_y=None, height=dp(42) if is_mob else 40)
-        btn_signup = Button(text='Sign Up', background_color=(0.08, 0.35, 0.68, 1), font_size=sp(13) if is_mob else 13, bold=True)
+        btn_signup = Button(text='SIGN UP', background_normal='', background_color=(0.12, 0.32, 0.65, 1), font_size=sp(12.5) if is_mob else 12.5, bold=True)
         btn_signup.bind(on_press=self.open_signup_popup)
-        btn_forgot = Button(text='Forgot Password?', background_color=(0.82, 0.45, 0.05, 1), font_size=sp(13) if is_mob else 13, bold=True)
+        btn_forgot = Button(text='FORGOT PASSWORD?', background_normal='', background_color=(0.85, 0.48, 0.05, 1), font_size=sp(12.5) if is_mob else 12.5, bold=True)
         btn_forgot.bind(on_press=self.open_forgot_password_popup)
-        b2 = Button(text='Exit', size_hint_x=0.55, background_color=(0.75, 0.15, 0.15, 1), font_size=sp(13) if is_mob else 13, bold=True)
+        b2 = Button(text='EXIT', size_hint_x=0.55, background_normal='', background_color=(0.78, 0.15, 0.15, 1), font_size=sp(12.5) if is_mob else 12.5, bold=True)
         b2.bind(on_press=App.get_running_app().stop)
         auth_links.add_widget(btn_signup); auth_links.add_widget(btn_forgot); auth_links.add_widget(b2)
         card.add_widget(auth_links)
 
-        footer_credit_lbl = Label(text="Designed & Developed by: Mr. Pappu Singh (A.T.)\nPrimary School Panauta, Wazirganj (Budaun) | Mob: 9458500800", font_size=sp(11.5) if is_mob else 12, color=(0.05, 0.2, 0.45, 1), halign='center', valign='middle', size_hint_y=None, height=dp(44) if is_mob else 45)
-        footer_credit_lbl.bind(size=footer_credit_lbl.setter('text_size'))
-        card.add_widget(footer_credit_lbl)
+        if is_mob:
+            footer_credit_lbl = Label(text="Designed & Developed by: Mr. Pappu Singh (A.T.)\nPrimary School Panauta, Wazirganj (Budaun) | Mob: 9458500800", font_size=sp(11.5), color=(0.05, 0.2, 0.45, 1), halign='center', valign='middle', size_hint_y=None, height=dp(44))
+            footer_credit_lbl.bind(size=footer_credit_lbl.setter('text_size'))
+            card.add_widget(footer_credit_lbl)
 
-        main.add_widget(card)
-        if not is_mob: main.add_widget(BoxLayout())
+        shell.add_widget(card)
+        main.add_widget(shell)
+        
+        # ⌨️ Login Screen पर सभी इनपुट और बटन्स के बीच Tab / Enter / Arrow नेविगेशन
+        self.login_tab_chain = [self.username, self.password, b1, b_otp, btn_signup, btn_forgot, b2]
+        self.login_orig_colors = {
+            b1: (0.04, 0.56, 0.26, 1),
+            b_otp: (0.05, 0.45, 0.68, 1),
+            btn_signup: (0.12, 0.32, 0.65, 1),
+            btn_forgot: (0.85, 0.48, 0.05, 1),
+            b2: (0.78, 0.15, 0.15, 1)
+        }
+        self.login_focus_idx = 0
+
+        def _update_login_focus_visuals():
+            for idx_w, w in enumerate(self.login_tab_chain):
+                is_act = (idx_w == self.login_focus_idx)
+                if isinstance(w, TextInput):
+                    w.focus = is_act
+                    w.background_color = (0.88, 1.0, 0.90, 1) if is_act else (0.93, 0.96, 0.99, 1)
+                elif isinstance(w, Button):
+                    if is_act:
+                        w.focus = False
+                        w.state = 'down'
+                        w.background_color = (1.0, 0.78, 0.05, 1)  # फोकस होने पर सुनहरा हाइलाइट
+                    else:
+                        w.state = 'normal'
+                        w.background_color = self.login_orig_colors.get(w, (0.2, 0.4, 0.6, 1))
+
+        self._update_login_focus_visuals = _update_login_focus_visuals
+
+        def _on_login_key_down(window, key, scancode, codepoint, modifiers):
+            if not self.manager or self.manager.current != 'login':
+                return False
+            # यदि कोई पॉपअप (OTP / Sign Up / Forgot Password) खुला हो तो यह हुक दखल न दे
+            from kivy.uix.modalview import ModalView
+            if any(isinstance(c, ModalView) for c in Window.children):
+                return False
+
+            if self.username.focus:
+                self.login_focus_idx = 0
+            elif self.password.focus:
+                self.login_focus_idx = 1
+
+            if key == 9:  # Tab
+                step = -1 if 'shift' in modifiers else 1
+                self.login_focus_idx = (self.login_focus_idx + step) % len(self.login_tab_chain)
+                _update_login_focus_visuals()
+                return True
+            elif key in (13, 271):  # Enter
+                curr_w = self.login_tab_chain[self.login_focus_idx]
+                if curr_w == self.username:
+                    self.login_focus_idx = 1
+                    _update_login_focus_visuals()
+                    return True
+                elif curr_w == self.password:
+                    self.validate(None)
+                    return True
+                elif isinstance(curr_w, Button):
+                    curr_w.state = 'normal'
+                    curr_w.trigger_action()
+                    return True
+            return False
+
+        Window.bind(on_key_down=_on_login_key_down)
         self.add_widget(main)
 
     def _msg_popup(self, title, msg):
@@ -1315,7 +1469,24 @@ class LoginScreen(Screen):
         cb = Button(text='OK', size_hint_y=None, height=dp(42) if is_mob else 38, background_color=(0.05, 0.55, 0.25, 1), bold=True)
         pl.add_widget(cb)
         pop = Popup(title=str(title), content=pl, size_hint=(0.90, 0.36) if is_mob else (0.45, 0.32), background='', background_color=(0.14, 0.14, 0.14, 0.98))
-        cb.bind(on_press=pop.dismiss); pop.open()
+
+        def _close_msg(ins=None):
+            try:
+                Window.unbind(on_key_down=_on_msg_key)
+            except Exception:
+                pass
+            pop.dismiss()
+
+        def _on_msg_key(window, key, scancode, codepoint, modifiers):
+            if key in (13, 271, 27):  # Enter, Numpad Enter, ya Esc
+                _close_msg()
+                return True
+            return False
+
+        cb.bind(on_press=_close_msg)
+        pop.bind(on_dismiss=lambda x: Window.unbind(on_key_down=_on_msg_key))
+        Window.bind(on_key_down=_on_msg_key)
+        pop.open()
 
     def _dispatch_sms_or_popup_otp(self, mobile_no, otp_code, purpose_label="Verification"):
         if kivy_platform == 'android':
@@ -1664,6 +1835,11 @@ class LoginScreen(Screen):
                 json.dump(data_to_save, f_rem)
         except Exception:
             pass
+    
+    def on_enter(self, *args):
+        self.login_focus_idx = 0
+        if hasattr(self, '_update_login_focus_visuals'):
+            Clock.schedule_once(lambda dt: self._update_login_focus_visuals(), 0.1)
 
     def validate(self, instance):
         u_in, p_in = self.username.text.strip(), self.password.text.strip()
@@ -1715,7 +1891,7 @@ class DashboardScreen(Screen):
         else:
             self.header.add_widget(BoxLayout(size_hint_x=0.09))
             
-        tb = BoxLayout(orientation='vertical', size_hint_x=0.60 if is_mob else 0.72)
+        tb = BoxLayout(orientation='vertical', size_hint_x=0.69 if is_mob else 0.72)
         self.lbl_dash_main = Label(text='PRIMARY SCHOOL PANAUTA - 09191204201', font_size=sp(12) if is_mob else 36, bold=True, color=(1, 0.9, 0, 1), halign='center', valign='middle')
         lbl_sub = Label(text='BLOCK- WAZIRGANJ, DISTRICT- BUDAUN, 243601', font_size=sp(10.5) if is_mob else 18, bold=True, color=(0.9, 1, 0.9, 1), halign='center', valign='middle')
         tb.add_widget(self.lbl_dash_main); tb.add_widget(lbl_sub)
@@ -1738,6 +1914,29 @@ class DashboardScreen(Screen):
         user_badge.add_widget(self.dash_user_img)
         user_badge.add_widget(self.dash_user_lbl)
         self.header.add_widget(user_badge)
+
+        # Windows फुल-स्क्रीन (Borderless) के लिए दाईं ओर Minimize (—) और Close (X) बटन
+        if not is_mob:
+            win_ctrl_box = BoxLayout(orientation='vertical', size_hint_x=None, width=38, spacing=6, padding=(2, 4))
+            btn_win_close = Button(
+                text='X',
+                background_normal='',
+                background_color=(0.82, 0.12, 0.12, 1),
+                bold=True,
+                font_size=14
+            )
+            btn_win_min = Button(
+                text='—',
+                background_normal='',
+                background_color=(0.08, 0.42, 0.72, 1),
+                bold=True,
+                font_size=14
+            )
+            btn_win_close.bind(on_press=lambda x: App.get_running_app().stop())
+            btn_win_min.bind(on_press=lambda x: Window.minimize())
+            win_ctrl_box.add_widget(btn_win_close)
+            win_ctrl_box.add_widget(btn_win_min)
+            self.header.add_widget(win_ctrl_box)
             
         self.outer.add_widget(self.header)
         menu = ['HOME', 'STUDENT REGISTRATION', 'STUDENT ID CARD', 'STUDENT ATTENDANCE', 'MARKS ENTRY', 'RESULTS', 'HEIGHT & WEIGHT', 'D.B.T.', 'MDM', 'STAFF DETAIL', 'S.M.C. MEMBERS', 'COOK DETAILS', 'GRANT DETAILS', 'TRANSFER CERTIFICATE', 'PHOTO GALLERY', 'GOOGLE DRIVE SYNC', 'APP UPDATE', 'BACKUP DATA', 'RESTORE DATA', 'LOGOUT']
@@ -1816,13 +2015,11 @@ class DashboardScreen(Screen):
         self.manager.current = 'login'
 
     def popup(self, title, msg):
-        # जब भी कोई डेटा Save/Update/Issue/Delete हो, तो पीछे से Download फ़ोल्डर और Google Drive में ऑटो-बैकअप करें
+        # जब भी कोई डेटा Save/Update/Issue/Delete हो, तो पीछे से Download फ़ोल्डर में ऑटो-बैकअप करें
         if any(w in str(title).lower() for w in ['success', 'saved', 'issued', 'updated', 'purged', 'deleted']):
             try:
                 if hasattr(self, 'sync_all_to_public_download_folder'):
                     self.sync_all_to_public_download_folder(silent=True)
-                if hasattr(self, 'trigger_silent_auto_push_to_drive'):
-                    self.trigger_silent_auto_push_to_drive()
             except Exception:
                 pass
 
@@ -1834,7 +2031,23 @@ class DashboardScreen(Screen):
         cb = Button(text='OK', size_hint_y=None, height=dp(44) if is_mob else 40, background_color=(0.05, 0.55, 0.25, 1), bold=True, font_size=sp(15) if is_mob else 14)
         pl.add_widget(cb)
         pop = Popup(title=str(title), content=pl, size_hint=(0.90, 0.38) if is_mob else (0.5, 0.35), background='', background_color=(0.14, 0.14, 0.14, 0.98))
-        cb.bind(on_press=pop.dismiss)
+
+        def _close_dash_pop(ins=None):
+            try:
+                Window.unbind(on_key_down=_on_dash_pop_key)
+            except Exception:
+                pass
+            pop.dismiss()
+
+        def _on_dash_pop_key(window, key, scancode, codepoint, modifiers):
+            if key in (13, 271, 27):  # Enter, Numpad Enter, ya Esc
+                _close_dash_pop()
+                return True
+            return False
+
+        cb.bind(on_press=_close_dash_pop)
+        pop.bind(on_dismiss=lambda x: Window.unbind(on_key_down=_on_dash_pop_key))
+        Window.bind(on_key_down=_on_dash_pop_key)
         pop.open()
 
     def show_welcome(self, force_reload=False):
@@ -1934,14 +2147,16 @@ class DashboardScreen(Screen):
             left_panel.bind(minimum_height=left_panel.setter('height'))
         else:
             split_master_box = BoxLayout(orientation='horizontal', spacing=15, padding=(10, 6, 10, 8))
-            left_panel = BoxLayout(orientation='vertical', spacing=5, size_hint_x=0.75)
+            left_scroll = ScrollView(do_scroll_x=False, do_scroll_y=True, size_hint_x=0.75, scroll_wheel_distance=55, smooth_scroll_end=10)
+            left_panel = BoxLayout(orientation='vertical', spacing=8, size_hint=(1, None), padding=(2, 4, 8, 12))
+            left_panel.bind(minimum_height=left_panel.setter('height'))
 
         # 📊 [LIVE INSPECTION SUMMARY TABLE - TOP CARD]
         insp_stats = self._compute_live_inspection_stats()
         summary_wrapper = BoxLayout(
             orientation='vertical',
             size_hint_y=None,
-            height=dp(210) if is_mob else 122,
+            height=dp(210) if is_mob else 132,
             spacing=dp(6) if is_mob else 5,
             padding=dp(6) if is_mob else 5
         )
@@ -1973,12 +2188,16 @@ class DashboardScreen(Screen):
         tbl_grid.add_widget(_make_stat_tile(f"ACTIVE ENROLLMENT ({insp_stats['session']})", f"Total: {insp_stats['total']}  (B: {insp_stats['boys']} | G: {insp_stats['girls']})", (0.93, 0.97, 1.0, 1)))
         tbl_grid.add_widget(_make_stat_tile(f"TODAY ATTENDANCE ({insp_stats['today_date']})", f"Pres: {insp_stats['today_present']}/{insp_stats['total']} (B:{insp_stats['today_boys']} | G:{insp_stats['today_girls']})", (0.92, 0.99, 0.94, 1), (0.02, 0.45, 0.15, 1)))
         tbl_grid.add_widget(_make_stat_tile(f"TODAY MDM ({insp_stats['today_menu']})", f"Beneficiaries: {insp_stats['today_mdm']} Students", (1.0, 0.97, 0.90, 1), (0.65, 0.30, 0.0, 1)))
-        tbl_grid.add_widget(_make_stat_tile("STAFF & SMC STRENGTH", f"Staff: {insp_stats['staff']}  |  SMC: {insp_stats['smc']}", (0.95, 0.94, 0.99, 1), (0.25, 0.15, 0.55, 1)))
         tbl_grid.add_widget(_make_stat_tile("DBT PAYMENT STATUS", f"Received: {insp_stats['dbt_done']} / {insp_stats['total']}", (0.92, 0.99, 0.94, 1), (0.02, 0.45, 0.15, 1)))
         tbl_grid.add_widget(_make_stat_tile("AADHAAR PENDING", f"{insp_stats['no_adh']} Students", (1.0, 0.93, 0.93, 1), (0.75, 0.1, 0.1, 1)))
         tbl_grid.add_widget(_make_stat_tile("APAAR ID PENDING", f"{insp_stats['no_apr']} Students", (1.0, 0.93, 0.93, 1), (0.75, 0.1, 0.1, 1)))
         tbl_grid.add_widget(_make_stat_tile("SCHOOL UDISE & BLOCK", "09191204201 | Wazirganj", (0.93, 0.97, 1.0, 1)))
-
+        tbl_grid.add_widget(_make_stat_tile(
+            f"STAFF ({insp_stats.get('staff', 0)}) & SMC ({insp_stats.get('smc', 0)})",
+            f"Staff Pres: {insp_stats.get('staff_present', 0)} | Abs: {insp_stats.get('staff_absent', 0)}",
+            (0.95, 0.94, 0.99, 1),
+            (0.25, 0.15, 0.55, 1)
+        ))
         summary_wrapper.add_widget(tbl_grid)
 
         # नीचे तीनों त्वरित ऐक्शन बटन (मोबाइल पर 2 लाइनों में Wrap ताकि कभी ओवरलैप न हो)
@@ -2001,14 +2220,20 @@ class DashboardScreen(Screen):
         btn_today_att = _make_wrapped_summary_btn('SCAN TODAY\nATTENDANCE' if is_mob else 'SCAN TODAY ATTENDANCE', (0.08, 0.45, 0.78, 1))
         btn_insp_pdf = _make_wrapped_summary_btn('PRINT\nINSPECTION PDF' if is_mob else 'PRINT INSPECTION PDF', (0.85, 0.45, 0.0, 1))
         btn_wa_alert = _make_wrapped_summary_btn('WHATSAPP\nPARENT ALERT' if is_mob else 'WHATSAPP PARENT ALERT', (0.05, 0.60, 0.25, 1))
-
+        btn_tch_att = _make_wrapped_summary_btn('SCAN TEACHER\nATTENDANCE' if is_mob else 'SCAN TEACHER ATT.', (0.35, 0.18, 0.58, 1))
+        btn_m_log = _make_wrapped_summary_btn('MONTHLY\nATT. LOG' if is_mob else 'MONTHLY ATT. LOG', (0.05, 0.35, 0.58, 1))       
+        
         btn_today_att.bind(on_press=lambda x: self.open_today_daily_attendance_scanner())
         btn_insp_pdf.bind(on_press=lambda x: self.generate_inspection_summary_pdf())
         btn_wa_alert.bind(on_press=lambda x: self.open_whatsapp_parent_alert_popup())
+        btn_tch_att.bind(on_press=lambda x: self.open_teacher_daily_attendance_scanner())
+        btn_m_log.bind(on_press=lambda x: self.open_monthly_daily_attendance_log_viewer())
 
         quick_act_row.add_widget(btn_today_att)
         quick_act_row.add_widget(btn_insp_pdf)
         quick_act_row.add_widget(btn_wa_alert)
+        quick_act_row.add_widget(btn_tch_att)
+        quick_act_row.add_widget(btn_m_log)
         summary_wrapper.add_widget(quick_act_row)
 
         lbl_wel = Label(
@@ -2051,9 +2276,11 @@ class DashboardScreen(Screen):
             ('campus3.jpg', 'MORNING ASSEMBLY GROUND', 'Physical Fitness and Recreation Arena')
         ]
         left_panel.add_widget(make_gallery_strip(campus_list))
-        if not is_mob:
-            left_panel.add_widget(BoxLayout())
-        split_master_box.add_widget(left_panel)
+        if is_mob:
+            split_master_box.add_widget(left_panel)
+        else:
+            left_scroll.add_widget(left_panel)
+            split_master_box.add_widget(left_scroll)
 
         # ➡️ [LIVE BULLETIN BOARD PANEL - Marquee Ticker + Image/Document Viewer]
         right_bulletin_panel = BoxLayout(orientation='vertical', spacing=dp(8) if is_mob else 10, size_hint=(1, None) if is_mob else (0.25, 1), height=dp(360) if is_mob else 500, padding=dp(8) if is_mob else 6)
@@ -2236,16 +2463,98 @@ class DashboardScreen(Screen):
             self._cached_welcome_view = split_master_box
             self.content_area.add_widget(split_master_box)
 
-    # 📷 🔴🔵 [TODAY'S DAILY ATTENDANCE SCANNER]: Red Ink = Girls, Blue Ink = Boys
+# 🤖 [AUTO-DETECT GEMINI VISION CALLER]: उपलब्ध मॉडल खुद चुनकर इमेज स्कैन करने वाला इंजन
+    def _call_gemini_vision_api(self, api_key, parts_list, timeout_sec=90):
+        import json, ssl, urllib.request, urllib.error
+        ctx = ssl._create_unverified_context()
+        g_host = "generativelanguage" + ".googleapis.com"
+
+        # 1. पहले Google API से इस Key पर उपलब्ध सक्रिय मॉडल्स की सूची निकालें
+        active_models = []
+        try:
+            list_url = f"https://{g_host}/v1beta/models?key={api_key}"
+            req_m = urllib.request.Request(list_url, headers={'User-Agent': 'Mozilla/5.0'})
+            with urllib.request.urlopen(req_m, context=ctx, timeout=20) as r_m:
+                m_data = json.loads(r_m.read().decode('utf-8'))
+                for m_obj in m_data.get('models', []):
+                    if 'generateContent' in m_obj.get('supportedGenerationMethods', []):
+                        m_name = m_obj.get('name', '').replace('models/', '').strip()
+                        if m_name:
+                            active_models.append(m_name)
+        except urllib.error.HTTPError as he:
+            err_body = he.read().decode('utf-8', errors='ignore')
+            raise Exception(f"API Key Error ({he.code}): {err_body[:220]}")
+
+        # ऑडियो/TTS मॉडल्स को बाहर रखें और केवल असली Vision Flash मॉडल्स को प्राथमिकता दें
+        excluded_tags = ('tts', 'audio', 'embedding', 'imagen', 'veo', 'aqa', 'robotics', 'computer-use')
+        vision_models = [
+            m for m in active_models
+            if not any(tag in m.lower() for tag in excluded_tags)
+        ]
+        flash_models = [m for m in vision_models if 'flash' in m.lower()]
+        candidates = flash_models + vision_models + ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash']
+        # डुप्लीकेट हटाएं
+        candidates = list(dict.fromkeys(candidates))
+
+        payload_bytes = json.dumps({
+            "contents": [{"parts": parts_list}],
+            "generationConfig": {
+                "temperature": 0.1,
+                "maxOutputTokens": 8192,
+                "responseMimeType": "application/json"
+            }
+        }).encode('utf-8')
+
+        last_err = "No valid Gemini model responded."
+        for model_id in candidates:
+            try:
+                gen_url = f"https://{g_host}/v1beta/models/{model_id}:generateContent?key={api_key}"
+                req = urllib.request.Request(
+                    gen_url,
+                    data=payload_bytes,
+                    headers={'Content-Type': 'application/json'},
+                    method='POST'
+                )
+                with urllib.request.urlopen(req, context=ctx, timeout=timeout_sec) as resp:
+                    res_json = json.loads(resp.read().decode('utf-8'))
+                raw_t = res_json['candidates'][0]['content']['parts'][0]['text'].strip()
+                if raw_t.startswith('```'):
+                    raw_t = raw_t.strip('`').replace('json', '', 1).strip()
+                return raw_t
+            except urllib.error.HTTPError as he:
+                err_b = he.read().decode('utf-8', errors='ignore')
+                last_err = f"HTTP {he.code} ({model_id}): {err_b[:200]}"
+                if he.code in (400, 403):
+                    raise Exception(last_err)
+                continue
+            except Exception as ex:
+                last_err = str(ex)
+                continue
+
+        raise Exception(last_err)
+    
+    # 🧹 [AUTO-CLEAN TEMP SCAN IMAGES]: स्कैन होते ही अस्थायी रजिस्टर फ़ोटो को तुरंत डिलीट करना
+    def _cleanup_temp_scan_images(self, page_paths_list):
+        temp_prefixes = ('today_att_', 'tch_att_', 'scan_reg_', 'mdm_scan_', 'marks_scan_')
+        for p_file in (page_paths_list or []):
+            try:
+                if p_file and os.path.exists(p_file):
+                    base_nm = os.path.basename(p_file)
+                    if base_nm.startswith(temp_prefixes) or os.path.dirname(os.path.abspath(p_file)) == os.path.abspath(DATA_DIR):
+                        os.remove(p_file)
+            except Exception:
+                pass
+
+    # 📷 🔴🔵 [TODAY'S DAILY ATTENDANCE SCANNER + EDITABLE VERIFICATION TABLE]
     def open_today_daily_attendance_scanner(self):
         from datetime import datetime
         now = datetime.today()
         today_str = now.strftime('%d-%m-%Y')
         is_mob = (kivy_platform != 'win')
 
+        saved_key = get_active_gemini_api_key() if 'get_active_gemini_api_key' in globals() else ''
         api_cfg_file = os.path.join(DATA_DIR, 'Gemini_API_Config.txt')
-        saved_key = ''
-        if os.path.exists(api_cfg_file):
+        if not saved_key and os.path.exists(api_cfg_file):
             try:
                 with open(api_cfg_file, 'r', encoding='utf-8') as fk:
                     saved_key = fk.read().strip()
@@ -2253,45 +2562,106 @@ class DashboardScreen(Screen):
                 pass
 
         self._today_att_pages = []
-        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 18, spacing=dp(9))
+        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 16, spacing=dp(8))
         lbl_i = Label(
-            text=f"Today's Live Attendance ({today_str}):\nCapture photos of Class 1 to 5 registers together.\nAI detects RED ink = Girls & BLUE ink = Boys automatically!",
+            text=f"Today's Student Attendance ({today_str}):\n1. Capture or upload photos of Class 1 to 5 registers.\n2. Scan & verify/edit Present/Absent rows below before saving live.",
             color=(1, 1, 1, 1),
-            font_size=sp(12.5),
+            font_size=sp(12),
             size_hint_y=None,
-            height=dp(58),
+            height=dp(54),
             halign='left'
         )
         lbl_i.bind(size=lbl_i.setter('text_size'))
         pl.add_widget(lbl_i)
 
-        in_key = CustomText(text=saved_key, hint_text='Paste Gemini API Key', password=True, multiline=False, size_hint_y=None, height=dp(42))
+        in_key = CustomText(text=saved_key, hint_text='Paste Gemini API Key', password=True, multiline=False, size_hint_y=None, height=dp(40))
         pl.add_widget(in_key)
 
-        row_add = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
-        btn_cam = Button(text='📷 + CAPTURE REGISTER', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12))
-        btn_gal = Button(text='🖼️ + GALLERY PAGES', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(12))
-        row_add.add_widget(btn_cam); row_add.add_widget(btn_gal)
+        row_add = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(42))
+        btn_cam = Button(text='+ CAPTURE REGISTER', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(11.5))
+        btn_gal = Button(text='+ GALLERY PAGES', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(11.5))
+        btn_go = Button(text='SCAN & PREVIEW', background_normal='', background_color=(0.45, 0.18, 0.68, 1), bold=True, font_size=sp(11.5))
+        row_add.add_widget(btn_cam)
+        row_add.add_widget(btn_gal)
+        row_add.add_widget(btn_go)
         pl.add_widget(row_add)
 
-        st_lbl = Label(text='Register Pages Added: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(13), size_hint_y=None, height=dp(26))
+        st_lbl = Label(text='Register Pages Added: 0  |  Boys: 0 | Girls: 0 | Total: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(12.5), size_hint_y=None, height=dp(26))
         pl.add_widget(st_lbl)
 
+        # एडिटेबल प्रिव्यू टेबल (सेव होने से पहले सुधारने के लिए)
+        prev_scroll = ScrollView(do_scroll_x=True, do_scroll_y=True, size_hint=(1, 1))
+        prev_grid = GridLayout(cols=5, spacing=(2, 2), size_hint_x=None, size_hint_y=None, padding=2)
+        prev_grid.bind(minimum_height=prev_grid.setter('height'))
+        col_w_s = [dp(70), dp(155), dp(85), dp(80), dp(105)] if is_mob else [75, 180, 95, 85, 110]
+        prev_grid.width = sum(col_w_s)
+        prev_grid.cols_minimum = {i: col_w_s[i] for i in range(5)}
+        prev_scroll.add_widget(prev_grid)
+        pl.add_widget(prev_scroll)
+
         row_act = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
-        btn_go = Button(text='🚀 COUNT & UPDATE TODAY LIVE', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12))
+        btn_save_live = Button(text='SAVE & UPDATE LIVE', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12))
         btn_cls = Button(text='CLOSE', size_hint_x=0.35, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12))
-        row_act.add_widget(btn_go); row_act.add_widget(btn_cls)
+        row_act.add_widget(btn_save_live)
+        row_act.add_widget(btn_cls)
         pl.add_widget(row_act)
 
-        pop = Popup(title="Today's Live Attendance (Red=Girls, Blue=Boys)", content=pl, size_hint=(0.94, 0.65) if is_mob else (0.54, 0.54), auto_dismiss=False, background='', background_color=(0.14, 0.14, 0.14, 0.98))
-        btn_cls.bind(on_press=pop.dismiss)
+        pop = Popup(
+            title="Today's Student Attendance Scanner & Verification",
+            content=pl,
+            size_hint=(0.96, 0.88) if is_mob else (0.72, 0.84),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cls.bind(on_press=lambda x: [self._cleanup_temp_scan_images(self._today_att_pages), pop.dismiss()])
+
+        editable_st_widgets = []
+
+        def _recalc_live_preview_tally(*args):
+            b_c, g_c = 0, 0
+            for rec_d, sp_w in editable_st_widgets:
+                if sp_w.text.strip() == 'Present':
+                    if rec_d['is_girl']:
+                        g_c += 1
+                    else:
+                        b_c += 1
+            st_lbl.text = f"Pages: {len(self._today_att_pages)}  |  Live Tally -> Boys: {b_c} | Girls: {g_c} | Total: {b_c + g_c}"
+
+        def _render_student_preview_rows(scanned_rows_list):
+            prev_grid.clear_widgets()
+            editable_st_widgets.clear()
+            hdrs = ['SR NO', 'STUDENT NAME', 'CLASS', 'GENDER', 'STATUS']
+            for idx_h, h_txt in enumerate(hdrs):
+                lh = Label(text=h_txt, bold=True, color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=col_w_s[idx_h], height=dp(34) if is_mob else 30)
+                with lh.canvas.before:
+                    Color(0.05, 0.25, 0.45, 1)
+                    lh.r = Rectangle(size=lh.size, pos=lh.pos)
+                lh.bind(size=lambda ins, val: setattr(ins.r, 'size', ins.size), pos=lambda ins, val: setattr(ins.r, 'pos', ins.pos))
+                prev_grid.add_widget(lh)
+
+            row_h = dp(38) if is_mob else 34
+            for rec in scanned_rows_list:
+                g_txt = 'Girl' if rec['is_girl'] else 'Boy'
+                vals = [rec['sr_no'], rec['name'], rec['class'], g_txt]
+                for c_i, v_t in enumerate(vals):
+                    lc = Label(text=str(v_t), color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=col_w_s[c_i], height=row_h)
+                    prev_grid.add_widget(lc)
+
+                sp_st = CustomSpinner(text=rec['status'], values=('Present', 'Absent'), size_hint=(None, None), width=col_w_s[4], height=row_h)
+                sp_st.bind(text=_recalc_live_preview_tally)
+                prev_grid.add_widget(sp_st)
+                editable_st_widgets.append((rec, sp_st))
+
+            _recalc_live_preview_tally()
 
         def _add_pgs(plist):
-            if isinstance(plist, str): plist = [plist]
+            if isinstance(plist, str):
+                plist = [plist]
             for p in plist:
                 if p and os.path.exists(p) and p not in self._today_att_pages:
                     self._today_att_pages.append(p)
-            st_lbl.text = f'Register Pages Added: {len(self._today_att_pages)}'
+            _recalc_live_preview_tally()
 
         def _cam_capture_today(x):
             import random
@@ -2310,8 +2680,10 @@ class DashboardScreen(Screen):
 
                     def _on_res(req_c, res_c, intent):
                         if req_c == 9012:
-                            try: activity.unbind(on_activity_result=_on_res)
-                            except Exception: pass
+                            try:
+                                activity.unbind(on_activity_result=_on_res)
+                            except Exception:
+                                pass
                             if res_c == -1 and intent is not None:
                                 try:
                                     ext_b = intent.getExtras()
@@ -2329,12 +2701,13 @@ class DashboardScreen(Screen):
                                             buf = bytearray(8192)
                                             while True:
                                                 n = inp.read(buf)
-                                                if n <= 0: break
+                                                if n <= 0:
+                                                    break
                                                 fo.write(bytes(buf[:n]))
                                         inp.close()
                                         Clock.schedule_once(lambda dt: _add_pgs([tmp_p]), 0.1)
-                                except Exception as ce:
-                                    print("Today Att Cam Log:", str(ce))
+                                except Exception:
+                                    pass
 
                     activity.bind(on_activity_result=_on_res)
                     PythonActivity.mActivity.startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), 9012)
@@ -2347,80 +2720,661 @@ class DashboardScreen(Screen):
         def _process_today_registers(x):
             api_key = in_key.text.strip()
             if not api_key or not self._today_att_pages:
-                self.popup('Alert', 'Please enter API Key and add at least 1 register page photo!'); return
+                self.popup('Alert', 'Please enter API Key and add at least 1 register page photo!')
+                return
             try:
-                with open(api_cfg_file, 'w', encoding='utf-8') as fk: fk.write(api_key)
-            except Exception: pass
+                with open(api_cfg_file, 'w', encoding='utf-8') as fk:
+                    fk.write(api_key)
+            except Exception:
+                pass
 
-            st_lbl.text = '⏳ Counting Boys (Blue) & Girls (Red) for today...'
+            st_lbl.text = 'Scanning register pages... Please verify table below after scan!'
             btn_go.disabled = True
             pages_cp = list(self._today_att_pages)
             day_num = now.day
 
+            db_students_map = {}
+            if os.path.exists(EXCEL_FILE):
+                try:
+                    all_st = self._get_fast_excel_records(EXCEL_FILE)
+                    tc_srs = self._get_tc_issued_sr_set() if hasattr(self, '_get_tc_issued_sr_set') else set()
+                    curr_y = now.year if now.month >= 4 else (now.year - 1)
+                    curr_s = f"{curr_y}-{curr_y+1}"
+                    for r in all_st:
+                        if hasattr(self, '_is_student_active_in_session') and not self._is_student_active_in_session(r, curr_s, tc_srs):
+                            continue
+                        sr_k = str(r.get('SR NO', '')).strip().split('.')[0].strip()
+                        if sr_k:
+                            db_students_map[sr_k] = {
+                                'name': str(r.get('NAME', '')).strip().upper(),
+                                'class': str(r.get('CLASS', 'Class 1')).strip(),
+                                'gender': str(r.get('GENDER', '')).strip().lower()
+                            }
+                except Exception:
+                    pass
+
             def _bg_count():
                 try:
-                    import base64, json, ssl, urllib.request
+                    import base64, json
                     prompt_t = (
-                        f"You are analyzing {len(pages_cp)} photo(s) of Indian primary school attendance registers for date {today_str} (Day column {day_num}). "
-                        "CRITICAL RULE: In these registers, GIRLS' names are written in RED ink, and BOYS' names are written in BLUE/BLACK ink. "
-                        f"Look ONLY at the attendance column for day {day_num} (or the latest marked date column on the right). "
-                        "Group the counts by Class (Class 1, Class 2, Class 3, Class 4, Class 5) visible on each page. "
-                        "For each class found, count how many RED-ink rows (Girls) are marked Present (P or ✓) and how many BLUE-ink rows (Boys) are marked Present (P or ✓). "
-                        "Return ONLY a valid JSON array: [{\"class\": \"Class 1\", \"boys_present\": 10, \"girls_present\": 12}]. No markdown."
+                        f"Examine {len(pages_cp)} Indian school attendance register page(s). "
+                        f"Locate the vertical column directly under the date number '{day_num}'. "
+                        f"If column '{day_num}' is empty/blank, set \"is_blank\": true and \"rows\": []. Do NOT shift to column '{day_num - 1}'. "
+                        f"Only if column '{day_num}' genuinely has handwritten P/A letters, set \"is_blank\": false and list every row's sr_no, student_name, ink_gender ('Girl' if red ink, 'Boy' if blue ink), and exact mark ('P' or 'A'). "
+                        f"Return JSON: {{\"date_col\": \"{day_num}\", \"is_blank\": false, \"rows\": [{{\"sr_no\": \"1333\", \"student_name\": \"...\", \"ink_gender\": \"Girl\", \"status\": \"P\"}}]}}"
                     )
                     parts = [{"text": prompt_t}]
                     for p_im in pages_cp:
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
 
-                    url = f"https://googleapis.com{api_key}"
-                    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
-                    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
-                        raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
-                    if raw_t.startswith('```'): raw_t = raw_t.strip('`').replace('json', '', 1).strip()
-                    cls_counts = json.loads(raw_t)
+                    raw_t = self._call_gemini_vision_api(api_key, parts, timeout_sec=90)
+                    res_obj = json.loads(raw_t)
+                    row_items = res_obj.get('rows', []) if isinstance(res_obj, dict) else res_obj
+                    if isinstance(res_obj, dict) and res_obj.get('is_blank') is True:
+                        row_items = []
 
-                    def _save_today_ui(dt):
-                        DAILY_ATT_DB = 'Daily_Attendance_Log.xlsx'
-                        new_rows = []
-                        tot_b, tot_g = 0, 0
-                        for item in cls_counts:
-                            c_nm = str(item.get('class', 'Class 1')).strip()
-                            bp = int(float(item.get('boys_present', 0)))
-                            gp = int(float(item.get('girls_present', 0)))
-                            tot_b += bp
-                            tot_g += gp
-                            new_rows.append({
-                                'Date': today_str, 'Class': c_nm,
-                                'Boys Present': bp, 'Girls Present': gp, 'Total Present': bp + gp
+                    def _populate_preview_ui(dt):
+                        preview_records = []
+                        for item in row_items:
+                            sr_val = str(item.get('sr_no', '')).strip().split('.')[0].strip()
+                            db_info = db_students_map.get(sr_val, {})
+                            st_name = db_info.get('name') or str(item.get('student_name', 'Unknown')).strip().upper()
+                            c_nm = db_info.get('class') or str(item.get('class', 'Class 1')).strip()
+
+                            g_db = db_info.get('gender', '')
+                            if g_db:
+                                is_girl = any(k in g_db for k in ['girl', 'female', 'f'])
+                            else:
+                                is_girl = ('girl' in str(item.get('ink_gender', '')).lower())
+
+                            st_mark = str(item.get('status', '')).strip().upper()
+                            status_txt = 'Present' if st_mark in ['P', 'PRESENT', '1', '✓'] else 'Absent'
+
+                            preview_records.append({
+                                'sr_no': sr_val or '---',
+                                'name': st_name,
+                                'class': c_nm,
+                                'is_girl': is_girl,
+                                'status': status_txt
                             })
 
-                        if new_rows:
-                            df_n = pd.DataFrame(new_rows)
-                            if not os.path.exists(DAILY_ATT_DB):
-                                df_n.to_excel(DAILY_ATT_DB, index=False)
-                            else:
-                                df_o = pd.read_excel(DAILY_ATT_DB, dtype=str)
-                                kept = [dict(ro) for _, ro in df_o.iterrows() if str(ro.get('Date', '')).strip() != today_str]
-                                pd.concat([pd.DataFrame(kept, columns=df_o.columns), df_n], ignore_index=True).to_excel(DAILY_ATT_DB, index=False)
-
+                        _render_student_preview_rows(preview_records)
                         btn_go.disabled = False
-                        pop.dismiss()
-                        self.show_welcome(force_reload=True)
-                        self.popup('Today Attendance Live!', f"✅ Date: {today_str}\nBoys Present (Blue): {tot_b}\nGirls Present (Red): {tot_g}\nTotal Present: {tot_b + tot_g}")
+                        if not preview_records:
+                            st_lbl.text = f"Column {day_num} is blank (0 Present). Click SAVE & UPDATE LIVE if needed."
 
-                    Clock.schedule_once(_save_today_ui, 0)
+                    Clock.schedule_once(_populate_preview_ui, 0)
                 except Exception as ex:
                     err_s = str(ex)
                     Clock.schedule_once(lambda dt: [setattr(btn_go, 'disabled', False), self.popup('Scan Error', err_s)], 0)
+                finally:
+                    self._cleanup_temp_scan_images(pages_cp)
 
             import threading
             threading.Thread(target=_bg_count, daemon=True).start()
 
         btn_go.bind(on_press=_process_today_registers)
+
+        def _save_verified_student_att(x):
+            DAILY_ATT_DB = 'Daily_Attendance_Log.xlsx'
+            class_tally = {}
+            tot_b, tot_g = 0, 0
+
+            for rec, sp_st in editable_st_widgets:
+                if sp_st.text.strip() != 'Present':
+                    continue
+                c_nm = rec['class']
+                if c_nm not in class_tally:
+                    class_tally[c_nm] = {'b': 0, 'g': 0}
+                if rec['is_girl']:
+                    class_tally[c_nm]['g'] += 1
+                    tot_g += 1
+                else:
+                    class_tally[c_nm]['b'] += 1
+                    tot_b += 1
+
+            new_rows = []
+            for c_k, cnts in class_tally.items():
+                new_rows.append({
+                    'Date': today_str, 'Class': c_k,
+                    'Boys Present': cnts['b'], 'Girls Present': cnts['g'],
+                    'Total Present': cnts['b'] + cnts['g']
+                })
+
+            if os.path.exists(DAILY_ATT_DB):
+                df_o = pd.read_excel(DAILY_ATT_DB, dtype=str)
+                kept = [dict(ro) for _, ro in df_o.iterrows() if str(ro.get('Date', '')).strip() != today_str]
+                df_kept = pd.DataFrame(kept, columns=df_o.columns)
+                if new_rows:
+                    pd.concat([df_kept, pd.DataFrame(new_rows)], ignore_index=True).to_excel(DAILY_ATT_DB, index=False)
+                else:
+                    df_kept.to_excel(DAILY_ATT_DB, index=False)
+            elif new_rows:
+                pd.DataFrame(new_rows).to_excel(DAILY_ATT_DB, index=False)
+
+            pop.dismiss()
+            self.show_welcome(force_reload=True)
+            self.popup('Today Attendance Saved!', f"Date: {today_str}\nBoys Present: {tot_b}\nGirls Present: {tot_g}\nTotal Present: {tot_b + tot_g}\nLive Summary & Monthly Log Updated!")
+
+        btn_save_live.bind(on_press=_save_verified_student_att)
         pop.open()
 
-# 📊 [LIVE INSPECTION STATS ENGINE + TODAY'S ATTENDANCE & MDM + PDF]
+    # 👨‍🏫 📷 [TEACHER DAILY ATTENDANCE SCANNER + EDITABLE PREVIEW TABLE]
+    def open_teacher_daily_attendance_scanner(self):
+        from datetime import datetime
+        now = datetime.today()
+        today_str = now.strftime('%d-%m-%Y')
+        is_mob = (kivy_platform != 'win')
+
+        saved_key = get_active_gemini_api_key() if 'get_active_gemini_api_key' in globals() else ''
+        api_cfg_file = os.path.join(DATA_DIR, 'Gemini_API_Config.txt')
+        if not saved_key and os.path.exists(api_cfg_file):
+            try:
+                with open(api_cfg_file, 'r', encoding='utf-8') as fk:
+                    saved_key = fk.read().strip()
+            except Exception:
+                pass
+
+        # Staff_Database.xlsx से सभी कार्यरत शिक्षकों की सूची लोड करें
+        staff_master = []
+        if os.path.exists('Staff_Database.xlsx'):
+            try:
+                df_stf = pd.read_excel('Staff_Database.xlsx', dtype=str)
+                for _, rs in df_stf.iterrows():
+                    t_nm = str(rs.get("TEACHER'S NAME", '')).strip()
+                    if not t_nm or t_nm.lower() in ['nan', 'none']:
+                        continue
+                    g_raw = str(rs.get('GENDER', rs.get('SEX', rs.get('GENDER / SEX', '')))).strip()
+                    if not g_raw or g_raw.lower() in ['nan', 'none']:
+                        g_raw = 'Female' if any(fn in t_nm.lower() for fn in ['archana', 'kumari', 'devi']) else 'Male'
+
+                    staff_master.append({
+                        'ehrms': str(rs.get('EHRMS ID', '')).split('.')[0].strip(),
+                        'name': t_nm.upper(),
+                        'designation': str(rs.get('DESIGNATION', 'Assistant Teacher')).strip(),
+                        'gender': g_raw.capitalize()
+                    })
+            except Exception:
+                pass
+
+        self._tch_att_pages = []
+        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 16, spacing=dp(8))
+        lbl_i = Label(
+            text=f"Teacher Attendance Scanner ({today_str}):\n1. Capture or select Teacher Attendance Register page.\n2. Verify/Edit Status, Leave Type (CL/ML/CCL/EL) & Ref. No. before saving.",
+            color=(1, 1, 1, 1),
+            font_size=sp(12),
+            size_hint_y=None,
+            height=dp(54),
+            halign='left'
+        )
+        lbl_i.bind(size=lbl_i.setter('text_size'))
+        pl.add_widget(lbl_i)
+
+        in_key = CustomText(text=saved_key, hint_text='Gemini API Key', password=True, multiline=False, size_hint_y=None, height=dp(40))
+        pl.add_widget(in_key)
+
+        row_add = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(42))
+        btn_cam = Button(text='+ CAPTURE REGISTER', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(11.5))
+        btn_gal = Button(text='+ GALLERY PHOTO', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(11.5))
+        btn_scan = Button(text='SCAN & PREVIEW', background_normal='', background_color=(0.45, 0.18, 0.68, 1), bold=True, font_size=sp(11.5))
+        row_add.add_widget(btn_cam)
+        row_add.add_widget(btn_gal)
+        row_add.add_widget(btn_scan)
+        pl.add_widget(row_add)
+
+        st_lbl = Label(text=f'Loaded {len(staff_master)} Teachers  |  Photos: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(12), size_hint_y=None, height=dp(24))
+        pl.add_widget(st_lbl)
+
+        # एडिटेबल प्रिव्यू टेबल एरिया (सेव से पहले सुधारने के लिए)
+        prev_scroll = ScrollView(do_scroll_x=True, do_scroll_y=True, size_hint=(1, 1))
+        prev_grid = GridLayout(cols=7, spacing=(2, 2), size_hint_x=None, size_hint_y=None, padding=2)
+        prev_grid.bind(minimum_height=prev_grid.setter('height'))
+        col_w_t = [dp(85), dp(145), dp(115), dp(70), dp(95), dp(95), dp(130)] if is_mob else [80, 140, 110, 65, 90, 90, 130]
+        prev_grid.width = sum(col_w_t)
+        prev_grid.cols_minimum = {i: col_w_t[i] for i in range(7)}
+        prev_scroll.add_widget(prev_grid)
+        pl.add_widget(prev_scroll)
+
+        row_act = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44))
+        btn_save_live = Button(text='SAVE & UPDATE LIVE', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12.5))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.35, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12.5))
+        row_act.add_widget(btn_save_live)
+        row_act.add_widget(btn_cls)
+        pl.add_widget(row_act)
+
+        pop = Popup(
+            title='Teacher Daily Attendance Scanner & Verification',
+            content=pl,
+            size_hint=(0.96, 0.88) if is_mob else (0.76, 0.84),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cls.bind(on_press=pop.dismiss)
+
+        editable_rows_widgets = []
+
+        def _render_editable_preview(records_list):
+            prev_grid.clear_widgets()
+            editable_rows_widgets.clear()
+            hdrs = ['EHRMS ID', 'Teacher Name', 'Designation', 'Gender', 'Status', 'Leave Type', 'Leave Ref. No.']
+            for idx_h, h_txt in enumerate(hdrs):
+                lh = Label(text=h_txt, bold=True, color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=col_w_t[idx_h], height=dp(34) if is_mob else 30)
+                with lh.canvas.before:
+                    Color(0.05, 0.25, 0.45, 1)
+                    lh.r = Rectangle(size=lh.size, pos=lh.pos)
+                lh.bind(size=lambda ins, val: setattr(ins.r, 'size', ins.size), pos=lambda ins, val: setattr(ins.r, 'pos', ins.pos))
+                prev_grid.add_widget(lh)
+
+            for rec in records_list:
+                row_h = dp(38) if is_mob else 34
+                for idx_c, key_n in enumerate(['ehrms', 'name', 'designation', 'gender']):
+                    lc = Label(text=str(rec.get(key_n, '')), color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=col_w_t[idx_c], height=row_h)
+                    prev_grid.add_widget(lc)
+
+                st_val = 'Absent' if 'abs' in str(rec.get('status', '')).lower() else 'Present'
+                sp_st = CustomSpinner(text=st_val, values=('Present', 'Absent'), size_hint=(None, None), width=col_w_t[4], height=row_h)
+
+                lv_raw = str(rec.get('leave_type', 'None')).strip().upper()
+                lv_val = lv_raw if lv_raw in ['CL', 'ML', 'CCL', 'EL'] else 'None'
+                sp_lv = CustomSpinner(text=lv_val, values=('None', 'CL', 'ML', 'CCL', 'EL'), size_hint=(None, None), width=col_w_t[5], height=row_h)
+
+                in_ref = CustomText(text=str(rec.get('ref_no', '')).strip(), hint_text='Ref No.', multiline=False, size_hint=(None, None), width=col_w_t[6], height=row_h)
+
+                prev_grid.add_widget(sp_st)
+                prev_grid.add_widget(sp_lv)
+                prev_grid.add_widget(in_ref)
+                editable_rows_widgets.append((rec, sp_st, sp_lv, in_ref))
+
+        # शुरुआत में सभी शिक्षकों को Default Present के साथ प्रिव्यू में दिखा दें ताकि मैन्युअल एडिट भी हो सके
+        init_list = [{'ehrms': s['ehrms'], 'name': s['name'], 'designation': s['designation'], 'gender': s['gender'], 'status': 'Present', 'leave_type': 'None', 'ref_no': ''} for s in staff_master]
+        _render_editable_preview(init_list)
+
+        def _add_tch_pgs(plist):
+            if isinstance(plist, str):
+                plist = [plist]
+            for p in plist:
+                if p and os.path.exists(p) and p not in self._tch_att_pages:
+                    self._tch_att_pages.append(p)
+            st_lbl.text = f'Loaded {len(staff_master)} Teachers  |  Photos: {len(self._tch_att_pages)}'
+
+        def _cam_tch(x):
+            import random
+            tmp_p = os.path.join(DATA_DIR, f'tch_att_{len(self._tch_att_pages)+1}_{random.randint(100,999)}.jpg')
+            if kivy_platform == 'win':
+                select_multiple_images_cross_platform("Select Teacher Attendance Register", _add_tch_pgs)
+            else:
+                try:
+                    from jnius import autoclass
+                    from android import activity
+                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                    Intent = autoclass('android.content.Intent')
+                    MediaStore = autoclass('android.provider.MediaStore')
+                    FileOutputStream = autoclass('java.io.FileOutputStream')
+                    CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+
+                    def _on_t_res(req_c, res_c, intent):
+                        if req_c == 9015:
+                            try:
+                                activity.unbind(on_activity_result=_on_t_res)
+                            except Exception:
+                                pass
+                            if res_c == -1 and intent is not None:
+                                try:
+                                    ext_b = intent.getExtras()
+                                    if ext_b is not None and ext_b.get("data") is not None:
+                                        fos = FileOutputStream(tmp_p)
+                                        ext_b.get("data").compress(CompressFormat.JPEG, 92, fos)
+                                        fos.close()
+                                        Clock.schedule_once(lambda dt: _add_tch_pgs([tmp_p]), 0.1)
+                                        return
+                                    d_uri = intent.getData()
+                                    if d_uri is not None:
+                                        res_obj = PythonActivity.mActivity.getContentResolver()
+                                        inp = res_obj.openInputStream(d_uri)
+                                        with open(tmp_p, "wb") as fo:
+                                            buf = bytearray(8192)
+                                            while True:
+                                                n = inp.read(buf)
+                                                if n <= 0:
+                                                    break
+                                                fo.write(bytes(buf[:n]))
+                                        inp.close()
+                                        Clock.schedule_once(lambda dt: _add_tch_pgs([tmp_p]), 0.1)
+                                except Exception:
+                                    pass
+
+                    activity.bind(on_activity_result=_on_t_res)
+                    PythonActivity.mActivity.startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), 9015)
+                except Exception as err:
+                    self.popup('Camera Error', str(err))
+
+        btn_cam.bind(on_press=_cam_tch)
+        btn_gal.bind(on_press=lambda x: select_multiple_images_cross_platform("Select Teacher Attendance Register", _add_tch_pgs))
+
+        def _scan_teacher_reg(x):
+            api_key = in_key.text.strip()
+            if not api_key or not self._tch_att_pages:
+                self.popup('Alert', 'Please add at least 1 Teacher Register photo first!')
+                return
+            st_lbl.text = 'Scanning Teacher Register... Please verify table below after scan!'
+            btn_scan.disabled = True
+            pages_cp = list(self._tch_att_pages)
+            day_num = now.day
+
+            def _bg_tch_ocr():
+                try:
+                    import base64, json
+                    prompt_t = (
+                        f"Read {len(pages_cp)} Indian school Teacher Attendance Register photo(s) for date {today_str} (day {day_num} or the rightmost filled date column). "
+                        f"Match each row with this staff list: {json.dumps(staff_master)}. "
+                        "CRITICAL ATTENDANCE RULE: "
+                        "1. PRESENT teacher: The cell contains arrival/departure TIME (like 08:00, 08:55, 02:00, 03:00) AND teacher's signature. "
+                        "2. ABSENT teacher: NO arrival/departure time is written in the cell; instead, leave details (CL, ML, CCL, EL, Leave, or a Reference Number) are written in RED or BLUE pen. "
+                        "For every teacher in the staff list, determine status ('Present' or 'Absent'). If 'Absent', extract leave_type ('CL', 'ML', 'CCL', or 'EL') and exact ref_no (Reference Number written in the cell). "
+                        "Return ONLY JSON array: [{\"ehrms\": \"123456\", \"name\": \"...\", \"status\": \"Absent\", \"leave_type\": \"CL\", \"ref_no\": \"12345\"}]"
+                    )
+                    parts = [{"text": prompt_t}]
+                    for p_im in pages_cp:
+                        with open(p_im, 'rb') as fi:
+                            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
+
+                    raw_t = self._call_gemini_vision_api(api_key, parts, timeout_sec=90)
+                    ai_list = json.loads(raw_t)
+
+                    def _update_preview_ui(dt):
+                        merged = []
+                        for stf in staff_master:
+                            matched = None
+                            for ai_r in ai_list:
+                                if (stf['ehrms'] and stf['ehrms'] == str(ai_r.get('ehrms', '')).strip()) or (stf['name'][:8] in str(ai_r.get('name', '')).upper()):
+                                    matched = ai_r
+                                    break
+                            merged.append({
+                                'ehrms': stf['ehrms'],
+                                'name': stf['name'],
+                                'designation': stf['designation'],
+                                'gender': stf['gender'],
+                                'status': matched.get('status', 'Present') if matched else 'Present',
+                                'leave_type': matched.get('leave_type', 'None') if matched else 'None',
+                                'ref_no': matched.get('ref_no', '') if matched else ''
+                            })
+                        _render_editable_preview(merged)
+                        btn_scan.disabled = False
+                        st_lbl.text = 'Scan Complete! Please review/edit rows below & click SAVE & UPDATE LIVE.'
+
+                    Clock.schedule_once(_update_preview_ui, 0)
+                except Exception as ex:
+                    err_s = str(ex)
+                    Clock.schedule_once(lambda dt: [setattr(btn_scan, 'disabled', False), self.popup('Scan Error', err_s)], 0)
+                finally:
+                    self._cleanup_temp_scan_images(pages_cp)
+
+            import threading
+            threading.Thread(target=_bg_tch_ocr, daemon=True).start()
+
+        btn_scan.bind(on_press=_scan_teacher_reg)
+
+        def _save_verified_teacher_att(x):
+            TCH_ATT_DB = 'Teacher_Daily_Attendance.xlsx'
+            out_rows = []
+            p_cnt, a_cnt = 0, 0
+            for rec, sp_st, sp_lv, in_ref in editable_rows_widgets:
+                st_final = sp_st.text.strip()
+                lv_final = '---' if st_final == 'Present' else sp_lv.text.strip()
+                rf_final = '---' if st_final == 'Present' else (in_ref.text.strip() or '---')
+                if st_final == 'Present':
+                    p_cnt += 1
+                else:
+                    a_cnt += 1
+                out_rows.append({
+                    'Date': today_str,
+                    'EHRMS ID': rec['ehrms'],
+                    'Teacher Name': rec['name'],
+                    'Designation': rec['designation'],
+                    'Gender': rec['gender'],
+                    'Status': st_final,
+                    'Leave Type': lv_final,
+                    'Reference Number': rf_final
+                })
+
+            if out_rows:
+                df_new = pd.DataFrame(out_rows)
+                if not os.path.exists(TCH_ATT_DB):
+                    df_new.to_excel(TCH_ATT_DB, index=False)
+                else:
+                    df_old = pd.read_excel(TCH_ATT_DB, dtype=str)
+                    kept = [dict(ro) for _, ro in df_old.iterrows() if str(ro.get('Date', '')).strip() != today_str]
+                    pd.concat([pd.DataFrame(kept, columns=df_old.columns), df_new], ignore_index=True).to_excel(TCH_ATT_DB, index=False)
+
+            pop.dismiss()
+            self.show_welcome(force_reload=True)
+            self.popup('Teacher Attendance Saved!', f"Date: {today_str}\nTeachers Present: {p_cnt}\nTeachers Absent: {a_cnt}\nReport & Live Dashboard Updated!")
+
+        btn_save_live.bind(on_press=_save_verified_teacher_att)
+        pop.open()
+
+    # 📅 📊 [MONTH-WISE DAILY ATTENDANCE REGISTER VIEWER & PDF PRINTER]
+    def open_monthly_daily_attendance_log_viewer(self):
+        from datetime import datetime
+        now = datetime.today()
+        is_mob = (kivy_platform != 'win')
+
+        months_list = [
+            '01 - January', '02 - February', '03 - March', '04 - April',
+            '05 - May', '06 - June', '07 - July', '08 - August',
+            '09 - September', '10 - October', '11 - November', '12 - December'
+        ]
+        curr_m_str = months_list[now.month - 1]
+        years_list = [str(y) for y in range(now.year - 1, now.year + 2)]
+
+        pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 16, spacing=dp(8))
+
+        # ऊपर Month और Year चुनने का बार
+        top_sel = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(42), spacing=dp(8))
+        sp_m = CustomSpinner(text=curr_m_str, values=tuple(months_list), size_hint_x=0.38)
+        sp_y = CustomSpinner(text=str(now.year), values=tuple(years_list), size_hint_x=0.24)
+        sp_type = CustomSpinner(text='Students Daily Log', values=('Students Daily Log', 'Teachers Daily Log'), size_hint_x=0.38)
+        top_sel.add_widget(sp_m)
+        top_sel.add_widget(sp_y)
+        top_sel.add_widget(sp_type)
+        pl.add_widget(top_sel)
+
+        # स्क्रॉल करने योग्य लाइव टेबल
+        tbl_scroll = ScrollView(do_scroll_x=True, do_scroll_y=True, size_hint=(1, 1))
+        tbl_grid = GridLayout(cols=7, spacing=(2, 2), size_hint_x=None, size_hint_y=None, padding=2)
+        tbl_grid.bind(minimum_height=tbl_grid.setter('height'))
+        tbl_scroll.add_widget(tbl_grid)
+        pl.add_widget(tbl_scroll)
+
+        lbl_tot = Label(text='Select Month & Year to view saved daily records.', color=(0.5, 1, 0.6, 1), bold=True, font_size=sp(12.5), size_hint_y=None, height=dp(26))
+        pl.add_widget(lbl_tot)
+
+        # नीचे के ऐक्शन बटन
+        bot_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44))
+        btn_pdf = Button(text='PRINT MONTH PDF REGISTER', background_normal='', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.32, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12))
+        bot_row.add_widget(btn_pdf)
+        bot_row.add_widget(btn_cls)
+        pl.add_widget(bot_row)
+
+        pop = Popup(
+            title='Month-Wise Daily Attendance Register (View & Print)',
+            content=pl,
+            size_hint=(0.96, 0.88) if is_mob else (0.76, 0.84),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cls.bind(on_press=pop.dismiss)
+
+        filtered_cache = {'rows': [], 'mode': 'student', 'month_name': '', 'year': ''}
+
+        def _refresh_month_table(*args):
+            tbl_grid.clear_widgets()
+            m_code = sp_m.text.split('-')[0].strip()
+            m_name = sp_m.text.split('-')[1].strip()
+            y_str = sp_y.text.strip()
+            mode_s = 'teacher' if 'Teacher' in sp_type.text else 'student'
+            target_suffix = f"-{m_code}-{y_str}"
+
+            filtered_cache['mode'] = mode_s
+            filtered_cache['month_name'] = m_name
+            filtered_cache['year'] = y_str
+            filtered_cache['rows'] = []
+
+            if mode_s == 'student':
+                tbl_grid.cols = 6
+                cw = [dp(95), dp(90), dp(85), dp(85), dp(95), dp(110)] if is_mob else [105, 95, 90, 90, 105, 130]
+                hdrs = ['DATE', 'CLASS', 'BOYS PRES.', 'GIRLS PRES.', 'TOTAL PRES.', 'REMARKS']
+            else:
+                tbl_grid.cols = 7
+                cw = [dp(90), dp(80), dp(140), dp(105), dp(80), dp(80), dp(125)] if is_mob else [95, 80, 150, 110, 80, 80, 130]
+                hdrs = ['DATE', 'EHRMS ID', 'TEACHER NAME', 'DESIGNATION', 'STATUS', 'LEAVE TYPE', 'REF. NO.']
+
+            tbl_grid.width = sum(cw)
+            tbl_grid.cols_minimum = {i: cw[i] for i in range(len(cw))}
+
+            for idx_h, h_t in enumerate(hdrs):
+                lh = Label(text=h_t, bold=True, color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=cw[idx_h], height=dp(34) if is_mob else 30)
+                with lh.canvas.before:
+                    Color(0.05, 0.25, 0.45, 1)
+                    lh.r = Rectangle(size=lh.size, pos=lh.pos)
+                lh.bind(size=lambda ins, val: setattr(ins.r, 'size', ins.size), pos=lambda ins, val: setattr(ins.r, 'pos', ins.pos))
+                tbl_grid.add_widget(lh)
+
+            db_path = 'Daily_Attendance_Log.xlsx' if mode_s == 'student' else 'Teacher_Daily_Attendance.xlsx'
+            matched_rows = []
+            if os.path.exists(db_path):
+                try:
+                    df_l = pd.read_excel(db_path, dtype=str)
+                    for _, r in df_l.iterrows():
+                        dt_v = str(r.get('Date', '')).strip()
+                        if dt_v.endswith(target_suffix):
+                            matched_rows.append(dict(r))
+                except Exception:
+                    pass
+
+            # तारीख़ के अनुसार क्रमबद्ध (Sort) करें
+            matched_rows.sort(key=lambda d: str(d.get('Date', '')))
+            filtered_cache['rows'] = matched_rows
+
+            row_h = dp(34) if is_mob else 30
+            for r_i, rd in enumerate(matched_rows):
+                bg_c = (0.20, 0.22, 0.25, 1) if r_i % 2 == 0 else (0.16, 0.18, 0.21, 1)
+                if mode_s == 'student':
+                    vals = [
+                        rd.get('Date', ''), rd.get('Class', ''),
+                        rd.get('Boys Present', '0'), rd.get('Girls Present', '0'),
+                        rd.get('Total Present', '0'), 'Verified Scan'
+                    ]
+                else:
+                    vals = [
+                        rd.get('Date', ''), rd.get('EHRMS ID', ''),
+                        rd.get('Teacher Name', ''), rd.get('Designation', ''),
+                        rd.get('Status', ''), rd.get('Leave Type', '---'),
+                        rd.get('Reference Number', '---')
+                    ]
+                for c_i, v_str in enumerate(vals):
+                    lc = Label(text=str(v_str), color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=cw[c_i], height=row_h)
+                    with lc.canvas.before:
+                        Color(*bg_c)
+                        lc.r = Rectangle(size=lc.size, pos=lc.pos)
+                    lc.bind(size=lambda ins, val: setattr(ins.r, 'size', ins.size), pos=lambda ins, val: setattr(ins.r, 'pos', ins.pos))
+                    tbl_grid.add_widget(lc)
+
+            lbl_tot.text = f"{m_name} {y_str}: Total {len(matched_rows)} Saved Daily Entries Found"
+
+        sp_m.bind(text=_refresh_month_table)
+        sp_y.bind(text=_refresh_month_table)
+        sp_type.bind(text=_refresh_month_table)
+        _refresh_month_table()
+
+        def _print_monthly_daily_pdf(x):
+            rows_p = filtered_cache['rows']
+            if not rows_p:
+                self.popup('No Data', f"No attendance records saved for {filtered_cache['month_name']} {filtered_cache['year']}!")
+                return
+
+            m_nm = filtered_cache['month_name']
+            yr = filtered_cache['year']
+            is_st = (filtered_cache['mode'] == 'student')
+            out_pdf = f"{'Student' if is_st else 'Teacher'}_Daily_Log_{m_nm}_{yr}.pdf"
+
+            try:
+                from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+                from reportlab.lib.pagesizes import A4
+                from reportlab.lib import colors
+                from reportlab.lib.styles import ParagraphStyle
+                
+                doc = SimpleDocTemplate(out_pdf, pagesize=A4, rightMargin=20, leftMargin=20, topMargin=20, bottomMargin=20)
+                story = []
+                NAVY = colors.HexColor("#0A3663")
+                st_h = ParagraphStyle('Mh', fontName=MY_PROJECT_FONT, fontSize=13, leading=16, textColor=NAVY, alignment=1)
+                st_sub = ParagraphStyle('Ms', fontName=MY_PROJECT_FONT, fontSize=10, leading=13, textColor=colors.HexColor("#333333"), alignment=1)
+                th = ParagraphStyle('Mth', fontName=MY_PROJECT_FONT, fontSize=9, leading=11, textColor=colors.white, alignment=1)
+                td = ParagraphStyle('Mtd', fontName=MY_PROJECT_FONT, fontSize=8.5, leading=11, textColor=colors.black, alignment=1)
+
+                story.append(Paragraph("<b>PRIMARY SCHOOL PANAUTA - WAZIRGANJ (BUDAUN)</b>", st_h))
+                sub_t = f"MONTHLY {'STUDENT' if is_st else 'TEACHER'} DAILY ATTENDANCE REGISTER — {m_nm.upper()} {yr}"
+                story.append(Paragraph(f"<b>{sub_t}</b>", st_sub))
+                story.append(Spacer(1, 10))
+
+                if is_st:
+                    t_data = [[
+                        Paragraph("<b>DATE</b>", th), Paragraph("<b>CLASS</b>", th),
+                        Paragraph("<b>BOYS PRESENT</b>", th), Paragraph("<b>GIRLS PRESENT</b>", th),
+                        Paragraph("<b>TOTAL PRESENT</b>", th)
+                    ]]
+                    for r in rows_p:
+                        t_data.append([
+                            Paragraph(str(r.get('Date', '')), td),
+                            Paragraph(str(r.get('Class', '')), td),
+                            Paragraph(str(r.get('Boys Present', '0')), td),
+                            Paragraph(str(r.get('Girls Present', '0')), td),
+                            Paragraph(f"<b>{r.get('Total Present', '0')}</b>", td)
+                        ])
+                    t_obj = Table(t_data, colWidths=[110, 110, 110, 110, 115])
+                else:
+                    t_data = [[
+                        Paragraph("<b>DATE</b>", th), Paragraph("<b>EHRMS ID</b>", th),
+                        Paragraph("<b>TEACHER NAME</b>", th), Paragraph("<b>DESIGNATION</b>", th),
+                        Paragraph("<b>STATUS</b>", th), Paragraph("<b>LEAVE</b>", th),
+                        Paragraph("<b>REF. NO.</b>", th)
+                    ]]
+                    for r in rows_p:
+                        t_data.append([
+                            Paragraph(str(r.get('Date', '')), td),
+                            Paragraph(str(r.get('EHRMS ID', '')), td),
+                            Paragraph(str(r.get('Teacher Name', '')), td),
+                            Paragraph(str(r.get('Designation', '')), td),
+                            Paragraph(f"<b>{r.get('Status', '')}</b>", td),
+                            Paragraph(str(r.get('Leave Type', '---')), td),
+                            Paragraph(str(r.get('Reference Number', '---')), td)
+                        ])
+                    t_obj = Table(t_data, colWidths=[68, 65, 130, 95, 62, 55, 80])
+
+                t_obj.setStyle(TableStyle([
+                    ('GRID', (0, 0), (-1, -1), 0.7, colors.HexColor("#555555")),
+                    ('BACKGROUND', (0, 0), (-1, 0), NAVY),
+                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                    ('TOPPADDING', (0, 0), (-1, -1), 5),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 5)
+                ]))
+                story.append(t_obj)
+                story.append(Spacer(1, 24))
+                story.append(Paragraph("<b>Signature of Headmaster / In-Charge Teacher</b>", ParagraphStyle('Sg', fontName=MY_PROJECT_FONT, fontSize=9.5, alignment=2)))
+
+                doc.build(story)
+                open_file_cross_platform(out_pdf)
+            except Exception as pe:
+                self.popup('PDF Error', str(pe))
+
+        btn_pdf.bind(on_press=_print_monthly_daily_pdf)
+        pop.open()
+
+    # 📊 [LIVE INSPECTION STATS ENGINE + TODAY'S ATTENDANCE & MDM + PDF]
     def _compute_live_inspection_stats(self):
         from datetime import datetime
         now = datetime.today()
@@ -2569,6 +3523,25 @@ class DashboardScreen(Screen):
             except Exception:
                 pass
 
+        stats['staff_present'] = 0
+        stats['staff_absent'] = 0
+        stats['teacher_rows'] = []
+        if os.path.exists('Teacher_Daily_Attendance.xlsx'):
+            try:
+                df_ta = pd.read_excel('Teacher_Daily_Attendance.xlsx', dtype=str)
+                all_dates = [str(d).strip() for d in df_ta['Date'].tolist() if str(d).strip() and str(d).strip().lower() != 'nan']
+                target_t_dt = today_dt_str if today_dt_str in all_dates else (all_dates[-1] if all_dates else today_dt_str)
+                for _, rta in df_ta.iterrows():
+                    if str(rta.get('Date', '')).strip() == target_t_dt:
+                        row_d = dict(rta)
+                        stats['teacher_rows'].append(row_d)
+                        if str(row_d.get('Status', '')).strip().lower() == 'present':
+                            stats['staff_present'] += 1
+                        else:
+                            stats['staff_absent'] += 1
+            except Exception:
+                pass
+
         return stats
 
     def generate_inspection_summary_pdf(self):
@@ -2664,6 +3637,38 @@ class DashboardScreen(Screen):
             ]))
             story.append(t_comp)
             story.append(Spacer(1, 45))
+            
+            # 3. Teacher Daily Attendance & Leave Reference Table
+            if st.get('teacher_rows'):
+                story.append(Spacer(1, 14))
+                tch_hdr = [[
+                    Paragraph("<b>EHRMS ID</b>", th),
+                    Paragraph("<b>TEACHER NAME</b>", th),
+                    Paragraph("<b>DESIGNATION</b>", th),
+                    Paragraph("<b>GENDER</b>", th),
+                    Paragraph("<b>STATUS</b>", th),
+                    Paragraph("<b>LEAVE TYPE</b>", th),
+                    Paragraph("<b>REFERENCE NO.</b>", th)
+                ]]
+                for tr in st['teacher_rows']:
+                    tch_hdr.append([
+                        Paragraph(str(tr.get('EHRMS ID', '')), tdn),
+                        Paragraph(str(tr.get('Teacher Name', '')), tdb),
+                        Paragraph(str(tr.get('Designation', '')), tdn),
+                        Paragraph(str(tr.get('Gender', '')), tdn),
+                        Paragraph(str(tr.get('Status', '')), tdb),
+                        Paragraph(str(tr.get('Leave Type', '---')), tdn),
+                        Paragraph(str(tr.get('Reference Number', '---')), tdn)
+                    ])
+                t_tch = Table(tch_hdr, colWidths=[65, 135, 95, 55, 65, 62, 82])
+                t_tch.setStyle(TableStyle([
+                    ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
+                    ('BACKGROUND', (0, 0), (-1, 0), NAVY),
+                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                    ('TOPPADDING', (0, 0), (-1, -1), 5),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 5)
+                ]))
+                story.append(t_tch)
 
             t_sig = Table(
                 [
@@ -6075,20 +7080,7 @@ class DashboardScreen(Screen):
                         "generationConfig": {"temperature": 0.1}
                     }
 
-                    url = f"https://googleapis.com{api_key}"
-                    req = urllib.request.Request(
-                        url,
-                        data=json.dumps(payload).encode('utf-8'),
-                        headers={'Content-Type': 'application/json'},
-                        method='POST'
-                    )
-                    ctx = ssl._create_unverified_context()
-                    with urllib.request.urlopen(req, context=ctx, timeout=90) as resp:
-                        res_json = json.loads(resp.read().decode('utf-8'))
-
-                    raw_text = res_json['candidates'][0]['content']['parts'][0]['text'].strip()
-                    if raw_text.startswith('```'):
-                        raw_text = raw_text.strip('`').replace('json', '', 1).strip()
+                    raw_text = self._call_gemini_vision_api(api_key, parts_list, timeout_sec=90)
                     parsed_list = json.loads(raw_text)
 
                     def _apply_counts_ui(dt):
@@ -6412,11 +7404,7 @@ class DashboardScreen(Screen):
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
 
-                    url = f"https://googleapis.com{api_key}"
-                    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
-                    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
-                        raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
-                    if raw_t.startswith('```'): raw_t = raw_t.strip('`').replace('json', '', 1).strip()
+                    raw_t = self._call_gemini_vision_api(api_key, parts, timeout_sec=90)
                     parsed_students = json.loads(raw_t)
 
                     def _save_bulk_marks_ui(dt):
@@ -6455,6 +7443,8 @@ class DashboardScreen(Screen):
                 except Exception as ex:
                     err_m = str(ex)
                     Clock.schedule_once(lambda dt: [setattr(btn_go, 'disabled', False), self.popup('Scan Error', err_m)], 0)
+                finally:
+                    self._cleanup_temp_scan_images(pages_cp)
 
             import threading
             threading.Thread(target=_bg_marks, daemon=True).start()
@@ -7009,11 +7999,7 @@ class DashboardScreen(Screen):
                         with open(p_im, 'rb') as fi:
                             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
 
-                    url = f"https://googleapis.com{api_key}"
-                    req = urllib.request.Request(url, data=json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
-                    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=90) as resp:
-                        raw_t = json.loads(resp.read().decode('utf-8'))['candidates'][0]['content']['parts'][0]['text'].strip()
-                    if raw_t.startswith('```'): raw_t = raw_t.strip('`').replace('json', '', 1).strip()
+                    raw_t = self._call_gemini_vision_api(api_key, parts, timeout_sec=90)
                     rows_out = json.loads(raw_t)
 
                     def _fill_mdm(dt):
@@ -7040,6 +8026,8 @@ class DashboardScreen(Screen):
                 except Exception as ex:
                     err_m = str(ex)
                     Clock.schedule_once(lambda dt: [setattr(btn_go, 'disabled', False), self.popup('Scan Error', err_m)], 0)
+                finally:
+                    self._cleanup_temp_scan_images(pages_cp)
 
             import threading
             threading.Thread(target=_bg_mdm, daemon=True).start()
@@ -7541,7 +8529,7 @@ class DashboardScreen(Screen):
             staff_main_layout.add_widget(photo_panel)
             staff_main_layout.add_widget(form_grid)
         else:
-            top_row_pc = BoxLayout(orientation='horizontal', size_hint_y=None, height=380, spacing=12)
+            top_row_pc = BoxLayout(orientation='horizontal', size_hint_y=None, height=415, spacing=12)
             photo_panel = BoxLayout(orientation='vertical', size_hint=(0.26, 1), padding=(10, 5, 10, 10), spacing=10)
             with photo_panel.canvas.before:
                 Color(0.98, 0.92, 0.74, 1)
@@ -7567,39 +8555,53 @@ class DashboardScreen(Screen):
             top_row_pc.add_widget(photo_panel)
             staff_main_layout.add_widget(top_row_pc)
 
-        # --- 🛠️ कंट्रोल बटन पैनल ---
-        al = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 48, spacing=8, padding=(0, 5, 0, 0))
+        # --- 🛠️ कंट्रोल बटन पैनल (CLOSE और DELETE हटाकर 7 साफ़ बटन्स) ---
+        al = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 46, spacing=8, padding=(0, 4, 0, 0))
         if is_mob:
             al.size_hint_x = None
             al.bind(minimum_width=al.setter('width'))
 
-        self.btn_save_stf = CustomButton(text='ADD/SAVE', background_color=(1, 0, 0, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(115))
+        def _make_stf_btn(txt_s, bg_c, mob_w):
+            b = CustomButton(
+                text=txt_s,
+                background_normal='',
+                background_color=bg_c,
+                bold=True,
+                font_size=sp(11.5) if is_mob else 11.5,
+                halign='center',
+                valign='middle',
+                size_hint_x=None if is_mob else 1,
+                width=mob_w
+            )
+            b.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(6), ins.height - dp(4))))
+            return b
+
+        self.btn_save_stf = _make_stf_btn('ADD / SAVE', (0.75, 0.1, 0.1, 1), dp(115))
         self.btn_save_stf.bind(on_press=self.save_staff_data)
 
-        self.btn_reset_stf = CustomButton(text='RESET', background_color=(0, 1, 0, 1), bold=True, color=(0, 0, 0, 1), size_hint_x=None if is_mob else 1, width=dp(100))
+        self.btn_reset_stf = _make_stf_btn('RESET', (0.05, 0.55, 0.2, 1), dp(100))
         self.btn_reset_stf.bind(on_press=self.reset_staff_fields_action)
 
-        self.btn_close_stf = CustomButton(text='CLOSE', background_color=(0, 0, 1, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(100))
-        self.btn_close_stf.bind(on_press=lambda x: self.show_welcome())
-
-        self.btn_search_stf = CustomButton(text='SEARCH', background_color=(1, 0, 1, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(110))
+        self.btn_search_stf = _make_stf_btn('SEARCH', (0.55, 0.08, 0.55, 1), dp(110))
         self.btn_search_stf.bind(on_press=self.search_staff_data_action)
         
-        self.btn_update_stf = CustomButton(text='UPDATE', background_color=(0.1, 0.4, 0.6, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(110))
+        self.btn_update_stf = _make_stf_btn('UPDATE', (0.1, 0.4, 0.65, 1), dp(110))
         self.btn_update_stf.bind(on_press=self.save_staff_data)
 
-        self.btn_delete_stf = CustomButton(text='DELETE', background_color=(0, 0.8, 0.8, 1), bold=True, color=(0, 0, 0, 1), size_hint_x=None if is_mob else 1, width=dp(105))
-
-        self.btn_print_stf = CustomButton(text='PRINT BIODATA', background_color=(0.1, 0.3, 0.1, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(120))
+        self.btn_print_stf = _make_stf_btn('PRINT BIODATA', (0.1, 0.35, 0.15, 1), dp(125))
         self.btn_print_stf.bind(on_press=self.generate_staff_form_pdf)
 
-        self.btn_print_all_stf = CustomButton(text='🖨️ PRINT ALL STAFF', background_color=(0.85, 0.45, 0.0, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(145))
+        self.btn_print_all_stf = _make_stf_btn('PRINT ALL STAFF', (0.85, 0.45, 0.0, 1), dp(135))
         self.btn_print_all_stf.bind(on_press=self.generate_all_staff_register_pdf)
 
-        self.btn_id_stf = CustomButton(text='🪪 ID CARDS', background_color=(0.08, 0.42, 0.78, 1), bold=True, size_hint_x=None if is_mob else 1, width=dp(115))
+        self.btn_id_stf = _make_stf_btn('ID CARDS', (0.08, 0.42, 0.78, 1), dp(115))
         self.btn_id_stf.bind(on_press=lambda x: self.generate_role_id_cards_pdf('staff'))
 
-        for b_stf in [self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf, self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf, self.btn_print_stf, self.btn_print_all_stf, self.btn_id_stf]:
+        active_stf_btns = [
+            self.btn_save_stf, self.btn_reset_stf, self.btn_search_stf,
+            self.btn_update_stf, self.btn_print_stf, self.btn_print_all_stf, self.btn_id_stf
+        ]
+        for b_stf in active_stf_btns:
             al.add_widget(b_stf)
 
         if is_mob:
@@ -7630,11 +8632,7 @@ class DashboardScreen(Screen):
 
         self.refresh_staff_list_grid()
 
-        self.staff_master_tabs = self.staff_master_tabs + [
-            self.btn_save_stf, self.btn_reset_stf, self.btn_close_stf,
-            self.btn_search_stf, self.btn_update_stf, self.btn_delete_stf,
-            self.btn_print_stf, self.btn_print_all_stf
-        ]
+        self.staff_master_tabs = self.staff_master_tabs + active_stf_btns
         self.staff_tab_index = 0
 
     def open_staff_calendar_popup(self, target_input):
@@ -7959,7 +8957,7 @@ class DashboardScreen(Screen):
                         btn_cell.rect = Rectangle(size=btn_cell.size, pos=btn_cell.pos)
                     btn_cell.bind(size=lambda ins, val: setattr(btn_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(btn_cell.rect, 'pos', ins.pos))
 
-                    btn_del = Button(text='🗑', background_color=(0.75, 0.1, 0.1, 1), font_size=sp(13) if is_mob else 11, bold=True)
+                    btn_del = Button(text='DEL', background_color=(0.75, 0.1, 0.1, 1), font_size=sp(13) if is_mob else 11, bold=True)
                     btn_del.bind(on_press=lambda inst, eid=ehrms_v: _delete_staff_row(eid))
                     btn_cell.add_widget(btn_del)
                     grid_table.add_widget(btn_cell)
@@ -8115,7 +9113,7 @@ class DashboardScreen(Screen):
                         last_final_balance = float(val_fb)
             except Exception: pass
             
-        form_grid = GridLayout(cols=2 if is_mob else 4, size_hint_y=None, height=dp(465) if is_mob else 195, spacing=dp(8) if is_mob else 12, padding=dp(6) if is_mob else 10)
+        form_grid = GridLayout(cols=2 if is_mob else 4, size_hint_y=None, height=dp(465) if is_mob else 280, spacing=dp(8) if is_mob else 12, padding=dp(6) if is_mob else 10)
         grant_master_tabs_list = []
         
         lbl_fs = sp(12.5) if is_mob else 13
@@ -8160,17 +9158,17 @@ class DashboardScreen(Screen):
         form_grid.add_widget(self.g_voucher); grant_master_tabs_list.append(self.g_voucher)
         self.content_area.add_widget(form_grid)
         
-        self.content_area.add_widget(Widget(size_hint_y=None, height=dp(10) if is_mob else 50))
+        self.content_area.add_widget(Widget(size_hint_y=None, height=dp(10) if is_mob else 8))
         
         btn_action_bar = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 35, spacing=dp(10) if is_mob else 15, padding=(dp(4), 0) if is_mob else (20, 0, 20, 0))
         if is_mob:
             btn_action_bar.size_hint_x = None
             btn_action_bar.bind(minimum_width=btn_action_bar.setter('width'))
 
-        btn_print_m_grant = Button(text='🖨️ MONTHLY GRANT', background_color=(0.1, 0.55, 0.4, 1), bold=True, font_size=sp(12) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(165))
-        btn_print_a_grant = Button(text='🏛️ ANNUAL GRANT', background_color=(0.05, 0.35, 0.6, 1), bold=True, font_size=sp(12) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(165))
-        btn_save_grant = Button(text='💾 LOCK & SAVE', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(12) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(165))
-        
+        btn_print_m_grant = Button(text='MONTHLY GRANT', background_normal='', background_color=(0.1, 0.55, 0.4, 1), bold=True, font_size=sp(12) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(165))
+        btn_print_a_grant = Button(text='ANNUAL GRANT', background_normal='', background_color=(0.05, 0.35, 0.6, 1), bold=True, font_size=sp(12) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(165))
+        btn_save_grant = Button(text='LOCK & SAVE', background_normal='', background_color=(0.05, 0.55, 0.2, 1), bold=True, font_size=sp(12) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(165))
+
         btn_print_m_grant.bind(on_press=lambda x: self.generate_grant_report_pdf(is_annual=False))
         btn_print_a_grant.bind(on_press=lambda x: self.generate_grant_report_pdf(is_annual=True))
         btn_save_grant.bind(on_press=self.action_process_and_save_grant_details)
@@ -8201,21 +9199,24 @@ class DashboardScreen(Screen):
             if selected_text in mapping_dict: self.g_pfms_code.text = mapping_dict[selected_text]
         self.g_tx_type.bind(text=auto_sync_pfms_code)
         
-        scroll = ScrollView(do_scroll_x=True, do_scroll_y=True)
-        grid_table = GridLayout(cols=12, spacing=(1, 1), size_hint_x=None if is_mob else 1, size_hint_y=None, padding=(5, 5, 5, 6))
+        scroll = ScrollView(do_scroll_x=True, do_scroll_y=True, size_hint=(1, 1))
+        grid_table = GridLayout(cols=12, spacing=(1, 1), size_hint_x=None, size_hint_y=None, padding=(5, 5, 5, 6))
         grid_table.bind(minimum_height=grid_table.setter('height'))
         
-        col_w_grt = [dp(150), dp(85), dp(95), dp(90), dp(90), dp(90), dp(90), dp(130), dp(105), dp(105), dp(95), dp(60)] if is_mob else [135, 75, 85, 80, 80, 80, 80, 115, 95, 95, 85, 50]
-        if is_mob:
-            grid_table.width = sum(col_w_grt)
+        col_w_grt = [dp(150), dp(85), dp(95), dp(90), dp(90), dp(90), dp(90), dp(130), dp(105), dp(105), dp(95), dp(60)] if is_mob else [135, 76, 86, 80, 80, 80, 80, 115, 95, 95, 83, 50]
+        grid_table.width = sum(col_w_grt)
         grid_table.cols_minimum = {i: col_w_grt[i] for i in range(12)}
 
-        with grid_table.canvas.before: Color(0.35, 0.35, 0.35, 1); self.grt_bg = Rectangle(size=grid_table.size, pos=grid_table.pos)
+        with grid_table.canvas.before:
+            Color(0.35, 0.35, 0.35, 1)
+            self.grt_bg = Rectangle(size=grid_table.size, pos=grid_table.pos)
         grid_table.bind(size=lambda ins, val: setattr(self.grt_bg, 'size', ins.size), pos=lambda ins, val: setattr(self.grt_bg, 'pos', ins.pos))
         
         def make_grant_cell_lbl(txt, bg_col, col_idx, is_bold=False, txt_col=(0,0,0,1)):
-            lbl = Label(text=txt, color=txt_col, bold=is_bold, font_size=sp(11.5) if is_mob else 10.5, size_hint_x=None if is_mob else 1, width=col_w_grt[col_idx], size_hint_y=None, height=dp(40) if is_mob else 38, halign='center', valign='middle')
-            with lbl.canvas.before: Color(*bg_col); lbl.rect = Rectangle(size=lbl.size, pos=lbl.pos)
+            lbl = Label(text=txt, color=txt_col, bold=is_bold, font_size=sp(11.5) if is_mob else 10.5, size_hint_x=None, width=col_w_grt[col_idx], size_hint_y=None, height=dp(40) if is_mob else 36, halign='center', valign='middle')
+            with lbl.canvas.before:
+                Color(*bg_col)
+                lbl.rect = Rectangle(size=lbl.size, pos=lbl.pos)
             lbl.bind(size=lambda ins, val: setattr(lbl.rect, 'size', ins.size), pos=lambda ins, val: setattr(lbl.rect, 'pos', ins.pos))
             return lbl
 
@@ -8240,18 +9241,18 @@ class DashboardScreen(Screen):
                     grid_table.add_widget(make_grant_cell_lbl(str(row.get('Voucher No','')), c_bg, 9))
                     grid_table.add_widget(make_grant_cell_lbl(f"{float(row.get('Final Balance',0) or 0):.2f}", c_bg, 10, is_bold=True, txt_col=(0, 0.35, 0.7, 1)))
                     
-                    btn_cell = BoxLayout(size_hint_x=None if is_mob else 1, width=col_w_grt, size_hint_y=None, height=dp(40) if is_mob else 38, padding=3)
+                    btn_cell = BoxLayout(size_hint_x=None, width=col_w_grt[11], size_hint_y=None, height=dp(40) if is_mob else 36, padding=3)
                     with btn_cell.canvas.before: 
                         Color(*c_bg)
                         btn_cell.rect = Rectangle(size=btn_cell.size, pos=btn_cell.pos)
                     btn_cell.bind(size=lambda ins, val: setattr(btn_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(btn_cell.rect, 'pos', ins.pos))
                     
-                    btn_del = Button(text='🗑', size_hint=(1, 1), background_color=(0.75, 0.1, 0.1, 1))
+                    btn_del = Button(text='DEL', size_hint=(1, 1), background_normal='', background_color=(0.75, 0.1, 0.1, 1), bold=True, font_size=10)
                     btn_del.bind(on_press=lambda x, row_idx=idx: self.delete_grant_ledger_row(row_idx))
                     btn_cell.add_widget(btn_del)
                     grid_table.add_widget(btn_cell)
-            except Exception: 
-                pass
+            except Exception as grt_err:
+                print("Grant List Load Error:", str(grt_err))
                 
         scroll.add_widget(grid_table)
         self.content_area.add_widget(scroll)
@@ -8262,9 +9263,13 @@ class DashboardScreen(Screen):
         
         def update_grant_local_widget_colors():
             for w in self.grant_seq:
-                if hasattr(w, 'background_color'): w.background_color = (1, 1, 1, 1)
-                if hasattr(w, 'set_visual_focus'): w.set_visual_focus(False)
-                elif hasattr(w, 'state'): w.state = 'normal'
+                w_type = str(type(w))
+                if ('CustomText' in w_type or 'TextInput' in w_type) and hasattr(w, 'background_color'):
+                    w.background_color = (1, 1, 1, 1)
+                if hasattr(w, 'set_visual_focus'):
+                    w.set_visual_focus(False)
+                elif hasattr(w, 'state'):
+                    w.state = 'normal'
                 if ('Spinner' in str(type(w)) or 'CustomSpinner' in str(type(w))) and hasattr(w, 'dismiss'):
                     w.dismiss()
                     w.is_open = False
@@ -8564,14 +9569,17 @@ class DashboardScreen(Screen):
         used_snos = set()
         # 2026-2028 चुनने पर पुराने 2026-2027 के रिकॉर्ड्स भी साथ दिखेंगे
         valid_sessions = {current_session}
-        if current_session == '2026-2028':
-            valid_sessions.add('2026-2027')
+        if current_session in ['2026-2027', '2026-2028']:
+            valid_sessions.update(['2026-2027', '2026-2028', '2026-27', '2026-28', ''])
 
         if os.path.exists(SMC_FILE):
             try:
                 df_db = pd.read_excel(SMC_FILE, dtype=str)
                 for _, r_s in df_db.iterrows():
-                    if str(r_s.get('Session', '')).strip() in valid_sessions:
+                    raw_sess = str(r_s.get('Session', '')).strip()
+                    if raw_sess.lower() in ['nan', 'none']:
+                        raw_sess = ''
+                    if raw_sess in valid_sessions:
                         rec_d = {k: ('' if str(v).strip().lower() in ['nan', 'none'] else str(v).strip()) for k, v in dict(r_s).items()}
                         if rec_d.get('Member Name'):
                             existing_records.append(rec_d)
@@ -8579,9 +9587,8 @@ class DashboardScreen(Screen):
                                 used_snos.add(int(float(rec_d.get('S.No.', 0))))
                             except Exception:
                                 pass
-            except Exception:
-                pass
-
+            except Exception as smc_err:
+                print("SMC Read Log:", str(smc_err))
 
         def _get_next_auto_sno(is_ex_officio=False):
             rng = range(12, 16) if is_ex_officio else range(1, 12)
@@ -8904,12 +9911,11 @@ class DashboardScreen(Screen):
         lbl_list.bind(size=lbl_list.setter('text_size'))
         self.smc_main_layout.add_widget(lbl_list)
 
-        table_scroll = ScrollView(size_hint=(1, None) if is_mob else (1, 1), height=dp(280) if is_mob else 250, do_scroll_x=True, do_scroll_y=True)
+        table_scroll = ScrollView(size_hint=(1, None), height=dp(280) if is_mob else 320, do_scroll_x=True, do_scroll_y=True)
         grid_table = GridLayout(cols=7, spacing=(1, 1), size_hint_x=None, size_hint_y=None, padding=2)
         grid_table.bind(minimum_height=grid_table.setter('height'))
 
-        col_w = [dp(50), dp(155), dp(155), dp(135), dp(110), dp(72), dp(60)] if is_mob else [48, 165, 165, 140, 115, 72, 58]
-
+        col_w = [dp(50), dp(155), dp(155), dp(135), dp(110), dp(72), dp(60)] if is_mob else [60, 235, 235, 195, 155, 100, 85]
         grid_table.width = sum(col_w)
         for i, w_slot in enumerate(col_w):
             grid_table.cols_minimum[i] = w_slot
@@ -8957,15 +9963,12 @@ class DashboardScreen(Screen):
             self.smc_fields['Aadhaar Number'].text = str(row_d.get('Aadhaar No', '')).split('.')[0].strip()
             self.smc_fields['Mobile Number'].text = str(row_d.get('Mobile No', '')).split('.')[0].strip()
 
-            p_path = str(row_d.get('Photo Path', '')).strip()
-            if p_path and os.path.exists(p_path):
-                self.smc_photo_path_str = p_path
-                self.smc_photo_widget.source = p_path
-                self.smc_photo_widget.reload()
+            p_path = resolve_local_photo_path(row.get('Photo Path', ''), 'SMC_Photos')
+            if p_path:
+                im_thumb = Image(source=p_path, allow_stretch=True, keep_ratio=False)
+                photo_cell.add_widget(im_thumb)
             else:
-                self.smc_photo_path_str = ""
-                self.smc_photo_widget.source = ""
-
+                photo_cell.add_widget(Label(text='No Pic', color=(0.4, 0.4, 0.4, 1), font_size=sp(10) if is_mob else 10))
             btn_save.text = '🆙 UPDATE SMC MEMBER' if is_mob else '🆙 UPDATE EXISTING SMC MEMBER'
             btn_save.background_color = (0.1, 0.35, 0.7, 1)
         def make_clickable_cell(txt, bg_c, col_idx, row_dict, is_bold=False):
@@ -9024,9 +10027,9 @@ class DashboardScreen(Screen):
                 photo_cell.rect = Rectangle(size=photo_cell.size, pos=photo_cell.pos)
             photo_cell.bind(size=lambda ins, val: setattr(photo_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(photo_cell.rect, 'pos', ins.pos))
 
-            p_pth = str(row.get('Photo Path', '')).strip()
-            if p_pth and os.path.exists(p_pth):
-                im_thumb = Image(source=p_pth, allow_stretch=True, keep_ratio=False)
+            p_path = resolve_local_photo_path(row.get('Photo Path', ''), 'SMC_Photos')
+            if p_path and os.path.exists(p_path):
+                im_thumb = Image(source=p_path, allow_stretch=True, keep_ratio=False)
                 photo_cell.add_widget(im_thumb)
             else:
                 photo_cell.add_widget(Label(text='No Pic', color=(0.4, 0.4, 0.4, 1), font_size=sp(10) if is_mob else 10))
@@ -9136,7 +10139,7 @@ class DashboardScreen(Screen):
                 adh = str(r.get('Aadhaar No', '---')).split('.')[0].strip() or '---'
                 mob = str(r.get('Mobile No', '---')).split('.')[0].strip() or '---'
 
-                p_path = r.get('Photo Path', '').strip()
+                p_path = resolve_local_photo_path(r.get('Photo Path', ''), 'SMC_Photos')
                 if p_path and os.path.exists(p_path):
                     try:
                         img_w = Image(p_path, width=15*mm, height=20*mm)
@@ -9144,7 +10147,6 @@ class DashboardScreen(Screen):
                         img_w = Paragraph("<i>No Pic</i>", td_norm)
                 else:
                     img_w = Paragraph("<i>No Pic</i>", td_norm)
-
                 elected_rows.append([
                     Paragraph(str(idx), td_bold),
                     Paragraph(m_nm, td_bold if idx in [1, 2] else td_norm),
@@ -9200,7 +10202,7 @@ class DashboardScreen(Screen):
                 adh = str(r.get('Aadhaar No', '---')).split('.')[0].strip() or '---'
                 mob = str(r.get('Mobile No', '---')).split('.')[0].strip() or '---'
 
-                p_path = r.get('Photo Path', '').strip()
+                p_path = resolve_local_photo_path(r.get('Photo Path', ''), 'SMC_Photos')
                 if p_path and os.path.exists(p_path):
                     try:
                         img_w = Image(p_path, width=15*mm, height=20*mm)
@@ -9314,7 +10316,7 @@ class DashboardScreen(Screen):
         master_form_box = BoxLayout(
             orientation='vertical' if is_mob else 'horizontal',
             size_hint_y=None,
-            height=dp(625) if is_mob else 350,
+            height=dp(625) if is_mob else 435,
             spacing=dp(12) if is_mob else 15,
             padding=5
         )
@@ -9323,7 +10325,7 @@ class DashboardScreen(Screen):
             cols=2,
             spacing=(dp(8), dp(8)) if is_mob else (12, 10),
             size_hint=(1, None) if is_mob else (0.60, 1),
-            height=dp(450) if is_mob else 340,
+            height=dp(450) if is_mob else 425,
             padding=5
         )
         cook_master_tabs_list = [self.cook_session_spinner]
@@ -9382,6 +10384,24 @@ class DashboardScreen(Screen):
             c_id = self.cook_fields['Aadhar Number'].text.strip() or self.cook_fields['Bank Account No'].text.strip()
             id_suffix = f"_{c_id[-4:]}" if len(c_id) >= 4 else (f"_{c_id}" if c_id else "")
             return os.path.abspath(os.path.join('Cook_Photos', f"Cook_{clean_c_nm}{id_suffix}.jpg"))
+        def _resolve_cook_img(row_d):
+            raw_p = str(row_d.get('Photo Path', '')).strip()
+            if raw_p and raw_p.lower() not in ['nan', 'none']:
+                if os.path.exists(raw_p):
+                    return os.path.abspath(raw_p)
+                base_f = os.path.basename(raw_p.replace('\\', '/'))
+                for d_name in ['Cook_Photos', 'cook_photos', os.getcwd()]:
+                    cand = os.path.join(d_name, base_f)
+                    if os.path.exists(cand):
+                        return os.path.abspath(cand)
+
+            # यदि पाथ अलग डिवाइस का हो, तो रसोइये के नाम और आधार/खाता नंबर से Cook_Photos फ़ोल्डर में खोजें
+            c_nm = ''.join(c for c in str(row_d.get('Cook Name', '')).strip().replace(' ', '_') if c.isalnum() or c == '_')
+            if c_nm and os.path.exists('Cook_Photos'):
+                for fn in os.listdir('Cook_Photos'):
+                    if c_nm.lower() in fn.lower() and fn.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
+                        return os.path.abspath(os.path.join('Cook_Photos', fn))
+            return ""
 
         btn_capture_live = Button(text="CAMERA" if is_mob else "📸 LIVE Snap Camera", font_size=sp(12) if is_mob else 11, bold=True, size_hint=(None, None) if is_mob else (1, None), width=dp(105), height=dp(38) if is_mob else 36, background_color=(0.1, 0.45, 0.65, 1))
         def local_snap_action(instance):
@@ -9464,15 +10484,29 @@ class DashboardScreen(Screen):
 
         self.cook_main_layout.add_widget(master_form_box)
         
-        action_bar = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 45, spacing=dp(10) if is_mob else 15, padding=(dp(4), 0) if is_mob else (30, 0, 30, 0))
+        action_bar = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 46, spacing=dp(10) if is_mob else 12, padding=(dp(4), 0) if is_mob else (15, 0, 15, 0))
         if is_mob:
             action_bar.size_hint_x = None
             action_bar.bind(minimum_width=action_bar.setter('width'))
 
-        btn_save = Button(text='💾 SAVE & ADD NEW COOK' if is_mob else '💾 SAVE & ADD NEW COOK RECORD', background_color=(0.02, 0.45, 0.2, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(185))
-        btn_clear = Button(text='🧹 CLEAR FORM' if is_mob else '🧹 CLEAR FORM FIELDS', background_color=(0.6, 0.1, 0.1, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(135))
-        btn_print = Button(text='🖨️ PRINT PDF REPORT' if is_mob else '🖨️ PRINT STAFF-STYLE COMPREHENSIVE PDF REPORT', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(175))
-        btn_id_cook = Button(text='🪪 ID CARDS', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12.5) if is_mob else 12.5, size_hint_x=None if is_mob else 1, width=dp(135))
+        def _make_cook_btn(btn_txt, bg_clr, mob_w):
+            b = Button(
+                text=btn_txt,
+                background_normal='',
+                background_color=bg_clr,
+                bold=True,
+                font_size=sp(12) if is_mob else 12,
+                halign='center',
+                valign='middle',
+                size_hint_x=None if is_mob else 1,
+                width=mob_w
+            )
+            b.bind(size=lambda ins, val: setattr(ins, 'text_size', (ins.width - dp(8), ins.height - dp(4))))
+            return b
+        btn_save = _make_cook_btn('SAVE & ADD COOK', (0.02, 0.45, 0.2, 1), dp(165))
+        btn_clear = _make_cook_btn('CLEAR FORM', (0.6, 0.1, 0.1, 1), dp(130))
+        btn_print = _make_cook_btn('PRINT COOK REGISTER PDF', (0.85, 0.45, 0.0, 1), dp(175))
+        btn_id_cook = _make_cook_btn('PRINT ID CARDS', (0.08, 0.42, 0.78, 1), dp(140))
         self.is_cook_update_mode_active = False
         self.target_update_account_no_key = ""
 
@@ -9513,6 +10547,17 @@ class DashboardScreen(Screen):
                 'Mobile No': c_mob,
                 'Photo Path': self.cook_photo_path_str
             }
+            if not new_record['Photo Path'] and os.path.exists(COOK_FILE):
+                try:
+                    df_chk_p = pd.read_excel(COOK_FILE, dtype=str)
+                    for _, rc_p in df_chk_p.iterrows():
+                        if str(rc_p.get('Account No', '')).strip().replace('.0', '') == c_acc:
+                            old_p_val = str(rc_p.get('Photo Path', '')).strip()
+                            if old_p_val and old_p_val.lower() not in ['nan', 'none']:
+                                new_record['Photo Path'] = old_p_val
+                            break
+                except Exception:
+                    pass
             try:
                 df_new = pd.DataFrame([new_record])
                 if not os.path.exists(COOK_FILE):
@@ -9557,10 +10602,10 @@ class DashboardScreen(Screen):
         lbl_list.bind(size=lbl_list.setter('text_size'))
         self.cook_main_layout.add_widget(lbl_list)
 
-        table_scroll = ScrollView(size_hint=(1, None) if is_mob else (1, 1), height=dp(290) if is_mob else 260, do_scroll_x=True, do_scroll_y=True)
+        table_scroll = ScrollView(size_hint=(1, None), height=dp(290) if is_mob else 280, do_scroll_x=True, do_scroll_y=True)
         grid_table = GridLayout(cols=12, spacing=(1, 1), size_hint_x=None, size_hint_y=None, padding=2)
         grid_table.bind(minimum_height=grid_table.setter('height'))
-        col_w = [dp(48), dp(150), dp(150), dp(75), dp(95), dp(140), dp(125), dp(105), dp(125), dp(105), dp(72), dp(60)] if is_mob else [45, 140, 140, 70, 85, 130, 110, 95, 110, 100, 70, 58]
+        col_w = [dp(48), dp(150), dp(150), dp(75), dp(95), dp(140), dp(125), dp(105), dp(125), dp(105), dp(72), dp(60)] if is_mob else [40, 120, 120, 58, 78, 122, 100, 88, 108, 88, 73, 60]
         grid_table.width = sum(col_w)
         for i, w_slot in enumerate(col_w):
             grid_table.cols_minimum[i] = w_slot
@@ -9593,8 +10638,17 @@ class DashboardScreen(Screen):
             self.cook_fields['Aadhar Number'].text = str(row_data_dict.get('Aadhar No', '')).replace('nan', '').strip()
             self.cook_fields['Mobile Number'].text = str(row_data_dict.get('Mobile No', '')).replace('nan', '').strip()
 
-            p_path = str(row_data_dict.get('Photo Path', '')).strip()
-            if p_path and p_path != 'nan' and os.path.exists(p_path):
+            raw_p = str(row_data_dict.get('Photo Path', '')).strip()
+            p_path = _resolve_cook_img(row_data_dict)
+            if p_path and os.path.exists(p_path):
+                self.cook_photo_path_str = p_path
+                self.cook_photo_widget.source = p_path
+                self.cook_photo_widget.reload()
+            else:
+                self.cook_photo_path_str = ""
+                self.cook_photo_widget.source = ""
+
+            if p_path and os.path.exists(p_path):
                 self.cook_photo_path_str = p_path
                 self.cook_photo_widget.source = p_path
                 self.cook_photo_widget.reload()
@@ -9619,7 +10673,17 @@ class DashboardScreen(Screen):
         if os.path.exists(COOK_FILE):
             try:
                 df_db = pd.read_excel(COOK_FILE, dtype=str)
-                raw_records = [dict(r_c) for _, r_c in df_db.iterrows() if str(r_c.get('Session', '')).strip() == current_session]
+                valid_c_sessions = {current_session}
+                if current_session in ['2026-2027', '2026-2028']:
+                    valid_c_sessions.update(['2026-2027', '2026-2028', '2026-27', '2026-28', ''])
+
+                raw_records = []
+                for _, r_c in df_db.iterrows():
+                    r_sess = str(r_c.get('Session', '')).strip()
+                    if r_sess.lower() in ['nan', 'none']:
+                        r_sess = ''
+                    if r_sess in valid_c_sessions:
+                        raw_records.append(dict(r_c))
 
                 def delete_cook_row(target_acc, row_num_idx):
                     try:
@@ -9665,9 +10729,10 @@ class DashboardScreen(Screen):
                         photo_cell.rect = Rectangle(size=photo_cell.size, pos=photo_cell.pos)
                     photo_cell.bind(size=lambda ins, val: setattr(photo_cell.rect, 'size', ins.size), pos=lambda ins, val: setattr(photo_cell.rect, 'pos', ins.pos))
 
-                    p_pth = clean_cell_text(row.get('Photo Path', ''))
+                    p_pth = _resolve_cook_img(row)
                     if p_pth and os.path.exists(p_pth):
-                        im_thumb = Image(source=p_pth, allow_stretch=True, keep_ratio=False)
+                        im_thumb = Image(source=p_pth, allow_stretch=True, keep_ratio=False, nocache=True)
+                        im_thumb.reload()
                         photo_cell.add_widget(im_thumb)
                     else:
                         photo_cell.add_widget(Label(text='No Pic', color=(0.4, 0.4, 0.4, 1), font_size=sp(10) if is_mob else 10))
@@ -9696,9 +10761,13 @@ class DashboardScreen(Screen):
         
         def update_cook_local_widget_colors():
             for w in self.cook_seq:
-                if hasattr(w, 'background_color'): w.background_color = (1, 1, 1, 1)
-                if hasattr(w, 'set_visual_focus'): w.set_visual_focus(False)
-                elif hasattr(w, 'state'): w.state = 'normal'
+                w_type = str(type(w))
+                if ('CustomText' in w_type or 'TextInput' in w_type) and hasattr(w, 'background_color'):
+                    w.background_color = (1, 1, 1, 1)
+                if hasattr(w, 'set_visual_focus'):
+                    w.set_visual_focus(False)
+                elif hasattr(w, 'state'):
+                    w.state = 'normal'
                 if ('Spinner' in str(type(w)) or 'CustomSpinner' in str(type(w))) and hasattr(w, 'dismiss'):
                     w.dismiss()
                     w.is_open = False
@@ -9832,10 +10901,32 @@ class DashboardScreen(Screen):
                 husb_nm = str(r.get("Husband's Name", '')).strip().upper()
                 if husb_nm in ['', 'NAN', 'NONE']: husb_nm = '---'
 
-                p_path = str(r.get('Photo Path', '')).strip()
+                raw_p = str(r.get('Photo Path', '')).strip()
+                p_path = ""
+                if raw_p and raw_p.lower() not in ['nan', 'none']:
+                    if os.path.exists(raw_p):
+                        p_path = raw_p
+                    else:
+                        base_fn = os.path.basename(raw_p.replace('\\', '/'))
+                        for f_dir in ['Cook_Photos', 'cook_photos', os.getcwd()]:
+                            cand = os.path.join(f_dir, base_fn)
+                            if os.path.exists(cand):
+                                p_path = cand
+                                break
+
+                if not p_path and os.path.exists('Cook_Photos'):
+                    c_nm = ''.join(c for c in str(r.get('Cook Name', '')).strip().replace(' ', '_') if c.isalnum() or c == '_')
+                    if c_nm:
+                        for fn in os.listdir('Cook_Photos'):
+                            if c_nm.lower() in fn.lower() and fn.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
+                                p_path = os.path.join('Cook_Photos', fn)
+                                break
+
                 if p_path and os.path.exists(p_path):
-                    try: img_widget = Image(p_path, width=15*mm, height=20*mm)
-                    except Exception: img_widget = Paragraph("<i>No Pic</i>", td_norm)
+                    try:
+                        img_widget = Image(p_path, width=15*mm, height=20*mm)
+                    except Exception:
+                        img_widget = Paragraph("<i>No Pic</i>", td_norm)
                 else:
                     img_widget = Paragraph("<i>No Pic</i>", td_norm)
 
@@ -11682,8 +12773,27 @@ class DashboardScreen(Screen):
                     nm = str(row.get('Cook Name', '')).strip()
                     if not nm or nm.lower() in ['nan', 'none']:
                         continue
+
                     raw_p = str(row.get('Photo Path', '')).strip()
-                    p_pth = resolve_local_photo_path(raw_p, 'Cook_Photos') if 'resolve_local_photo_path' in globals() else (raw_p if os.path.exists(raw_p) else '')
+                    p_pth = ""
+                    if raw_p and raw_p.lower() not in ['nan', 'none']:
+                        if os.path.exists(raw_p):
+                            p_pth = raw_p
+                        else:
+                            base_fn = os.path.basename(raw_p.replace('\\', '/'))
+                            for f_dir in ['Cook_Photos', 'cook_photos', os.getcwd()]:
+                                cand = os.path.join(f_dir, base_fn)
+                                if os.path.exists(cand):
+                                    p_pth = cand
+                                    break
+
+                    if not p_pth and os.path.exists('Cook_Photos'):
+                        c_nm = ''.join(c for c in nm.replace(' ', '_') if c.isalnum() or c == '_')
+                        if c_nm:
+                            for fn in os.listdir('Cook_Photos'):
+                                if c_nm.lower() in fn.lower() and fn.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
+                                    p_pth = os.path.join('Cook_Photos', fn)
+                                    break
 
                     # आधार मास्किंग (XXXX-XXXX-1234)
                     raw_adh = str(row.get('Aadhar No', '')).split('.')[0].strip()
@@ -13543,7 +14653,7 @@ class DashboardScreen(Screen):
                 return
 
             for it in list(reversed(items))[:30]:
-                p_img = str(it.get('Path', '')).strip()
+                p_img = resolve_local_photo_path(it.get('Path', ''), 'School_Photo_Gallery')
                 t_img = str(it.get('Title', 'PHOTO')).strip()
                 d_img = str(it.get('Date', '')).strip()
                 if os.path.exists(p_img):
@@ -14011,7 +15121,7 @@ class DashboardScreen(Screen):
             if 'drive.google' in u and '/d/' in u:
                 try:
                     fid = u.split('/d/')[1].split('/')[0]
-                    return f"https://google.com{fid}&export=download&confirm=t"
+                    return "https://drive.usercontent" + f"about:sanitized{fid}&export=download&confirm=t"
                 except Exception:
                     pass
             return u
