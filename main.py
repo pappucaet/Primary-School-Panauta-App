@@ -1225,107 +1225,44 @@ class LoginScreen(Screen):
         os.makedirs(self.USER_PHOTO_DIR, exist_ok=True)
         self.login_direct_photo_path = ""
 
-        from kivy.graphics import RoundedRectangle
-
-        main = BoxLayout(orientation='vertical', padding=dp(12) if is_mob else 30)
+        main = BoxLayout(orientation='vertical', padding=dp(12) if is_mob else 20)
         with main.canvas.before:
-            # गहरा रॉयल नेवी-स्लेट बैकग्राउंड
-            Color(0.06, 0.12, 0.22, 1)
+            Color(0.93, 0.94, 0.96, 1)
             self.bg = Rectangle(size=Window.size, pos=main.pos)
         main.bind(size=lambda ins, val: setattr(self.bg, 'size', ins.size), pos=lambda ins, val: setattr(self.bg, 'pos', main.pos))
 
         if is_mob:
-            shell = BoxLayout(orientation='vertical', size_hint=(0.96, 0.96), pos_hint={'center_x': 0.5, 'center_y': 0.5})
+            card = BoxLayout(orientation='vertical', padding=(dp(18), dp(16)), spacing=dp(8), size_hint=(0.96, 0.97), pos_hint={'center_x': 0.5, 'center_y': 0.5})
         else:
-            # डेस्कटॉप पर 2-पैनल प्रीमियम कार्ड (बाईं तरफ स्कूल ब्रांडिंग, दाईं तरफ लॉगिन फॉर्म)
-            shell = BoxLayout(orientation='horizontal', size_hint=(None, None), size=(920, 600), pos_hint={'center_x': 0.5, 'center_y': 0.5})
-
-        with shell.canvas.before:
+            card = BoxLayout(orientation='vertical', padding=(40, 20, 40, 20), spacing=9, size_hint=(None, None), size=(510, 680), pos_hint={'center_x': 0.5, 'center_y': 0.5})
+        with card.canvas.before:
             Color(1, 1, 1, 1)
-            self.sh_rect = RoundedRectangle(size=shell.size, pos=shell.pos, radius=[18])
-        shell.bind(size=lambda ins, val: setattr(self.sh_rect, 'size', ins.size), pos=lambda ins, val: setattr(self.sh_rect, 'pos', ins.pos))
+            self.cd = Rectangle(size=card.size, pos=card.pos)
+        card.bind(size=lambda ins, val: setattr(self.cd, 'size', ins.size), pos=lambda ins, val: setattr(self.cd, 'pos', ins.pos))
 
-        # 🏛️ बायाँ ब्रांड पैनल (केवल डेस्कटॉप पर दिखेगा)
-        if not is_mob:
-            left_brand = BoxLayout(orientation='vertical', size_hint_x=0.45, padding=(28, 35, 28, 30), spacing=12)
-            with left_brand.canvas.before:
-                Color(0.01, 0.34, 0.18, 1)
-                self.lb_rect = RoundedRectangle(size=left_brand.size, pos=left_brand.pos, radius=[18, 0, 0, 18])
-            left_brand.bind(size=lambda ins, val: setattr(self.lb_rect, 'size', ins.size), pos=lambda ins, val: setattr(self.lb_rect, 'pos', ins.pos))
-
-            logos_row = BoxLayout(orientation='horizontal', size_hint=(None, None), size=(170, 78), spacing=18, pos_hint={'center_x': 0.5})
-            b_logo = get_exe_safe_path('basic.png')
-            s_logo = get_exe_safe_path('logo.png')
-            if os.path.exists(b_logo):
-                logos_row.add_widget(Image(source=b_logo, size_hint=(None, None), size=(75, 75), allow_stretch=True))
-            if os.path.exists(s_logo):
-                logos_row.add_widget(Image(source=s_logo, size_hint=(None, None), size=(75, 75), allow_stretch=True))
-            left_brand.add_widget(logos_row)
-
-            lbl_b1 = Label(text='BASIC SHIKSHA PARISHAD, U.P.', font_size=12, bold=True, color=(1, 0.88, 0.2, 1), size_hint_y=None, height=22, halign='center')
-            lbl_b2 = Label(text='PRIMARY SCHOOL\nPANAUTA', font_size=26, bold=True, color=(1, 1, 1, 1), size_hint_y=None, height=72, halign='center')
-            lbl_b3 = Label(text='UDISE: 09191204201\nBlock: Wazirganj, Dist: Budaun (243601)', font_size=13, bold=True, color=(0.82, 0.96, 0.88, 1), size_hint_y=None, height=44, halign='center')
-            left_brand.add_widget(lbl_b1)
-            left_brand.add_widget(lbl_b2)
-            left_brand.add_widget(lbl_b3)
-
-            # फीचर हाइलाइट बॉक्स
-            feat_box = BoxLayout(orientation='vertical', padding=(14, 12), spacing=6, size_hint_y=None, height=175)
-            with feat_box.canvas.before:
-                Color(0.0, 0.24, 0.12, 0.85)
-                feat_box.f_rect = RoundedRectangle(size=feat_box.size, pos=feat_box.pos, radius=[12])
-            feat_box.bind(size=lambda ins, val: setattr(feat_box.f_rect, 'size', ins.size), pos=lambda ins, val: setattr(feat_box.f_rect, 'pos', ins.pos))
-
-            features_txt = [
-                "✔  Student Profile & Auto-Promotion",
-                "✔  Monthly Attendance & Report Cards",
-                "✔  DBT, MDM & PFMS Grant Ledgers",
-                "✔  Auto T.C., SMC, Cook & Staff Hub",
-                "✔  Cloud Google Drive Sync & Backup"
-            ]
-            for ft in features_txt:
-                fl = Label(text=ft, font_size=12.5, bold=True, color=(0.95, 0.98, 0.95, 1), halign='left', valign='middle')
-                fl.bind(size=fl.setter('text_size'))
-                feat_box.add_widget(fl)
-            left_brand.add_widget(feat_box)
-            left_brand.add_widget(BoxLayout())
-
-            dev_lbl = Label(text="Designed & Developed by:\nMr. Pappu Singh (A.T.) | Mob: 9458500800", font_size=11.5, bold=True, color=(1, 0.92, 0.55, 1), halign='center', size_hint_y=None, height=36)
-            left_brand.add_widget(dev_lbl)
-            shell.add_widget(left_brand)
-
-        # 🔐 दायाँ लॉगिन कार्ड पैनल
-        card = BoxLayout(orientation='vertical', padding=(dp(18), dp(14)) if is_mob else (38, 24, 38, 22), spacing=dp(8) if is_mob else 9, size_hint_x=1 if is_mob else 0.55)
-
-        top_avatar_row = BoxLayout(orientation='horizontal', size_hint=(None, None), size=(dp(150), dp(92)) if is_mob else (160, 96), spacing=dp(8), pos_hint={'center_x': 0.5})
+        top_avatar_row = BoxLayout(orientation='horizontal', size_hint=(None, None), size=(dp(150), dp(96)) if is_mob else (165, 108), spacing=dp(8), pos_hint={'center_x': 0.5})
         default_logo = get_exe_safe_path('logo.png')
-        self.login_user_photo = Image(source=default_logo if os.path.exists(default_logo) else '', size_hint=(None, None), size=(dp(88), dp(90)) if is_mob else (92, 94), allow_stretch=True, keep_ratio=False)
+        self.login_user_photo = Image(source=default_logo if os.path.exists(default_logo) else '', size_hint=(None, None), size=(dp(88), dp(94)) if is_mob else (98, 105), allow_stretch=True, keep_ratio=False)
         top_avatar_row.add_widget(self.login_user_photo)
 
-        mini_cam_box = BoxLayout(orientation='vertical', size_hint=(None, None), size=(dp(52), dp(90)) if is_mob else (54, 94), spacing=dp(6), padding=(0, dp(8)))
-        btn_mini_cam = Button(text='CAM', font_size=sp(10.5) if is_mob else 10.5, bold=True, background_normal='', background_color=(0.06, 0.45, 0.78, 1))
-        btn_mini_gal = Button(text='GAL', font_size=sp(10.5) if is_mob else 10.5, bold=True, background_normal='', background_color=(0.22, 0.28, 0.36, 1))
+        mini_cam_box = BoxLayout(orientation='vertical', size_hint=(None, None), size=(dp(52), dp(94)) if is_mob else (56, 105), spacing=dp(4), padding=(0, dp(8)))
+        btn_mini_cam = Button(text='CAM', font_size=sp(10.5) if is_mob else 10, bold=True, background_color=(0.05, 0.45, 0.7, 1))
+        btn_mini_gal = Button(text='GAL', font_size=sp(10.5) if is_mob else 10, bold=True, background_color=(0.2, 0.25, 0.3, 1))
         mini_cam_box.add_widget(btn_mini_cam); mini_cam_box.add_widget(btn_mini_gal)
         top_avatar_row.add_widget(mini_cam_box)
         card.add_widget(top_avatar_row)
 
-        self.lbl_welcome_user = Label(text='PRIMARY SCHOOL PANAUTA' if is_mob else 'PORTAL SIGN IN', font_size=sp(18) if is_mob else 22, bold=True, color=(0.04, 0.22, 0.42, 1), size_hint_y=None, height=dp(26) if is_mob else 28, halign='center')
-        self.lbl_school_sub = Label(text='Enter credentials to access School ERP Dashboard', font_size=sp(12) if is_mob else 13, bold=True, color=(0.35, 0.42, 0.48, 1), size_hint_y=None, height=dp(20) if is_mob else 20, halign='center')
+        self.lbl_welcome_user = Label(text='PRIMARY SCHOOL PANAUTA', font_size=sp(19) if is_mob else 22, bold=True, color=(0.02, 0.4, 0.15, 1), size_hint_y=None, height=dp(26) if is_mob else 28, halign='center')
+        self.lbl_school_sub = Label(text='School ERP & Management Portal', font_size=sp(12.5) if is_mob else 13.5, bold=True, color=(0.25, 0.35, 0.3, 1), size_hint_y=None, height=dp(20) if is_mob else 22, halign='center')
         card.add_widget(self.lbl_welcome_user); card.add_widget(self.lbl_school_sub)
 
-        lbl_u = Label(text='Mobile Number (or Admin ID)', font_size=sp(13.5) if is_mob else 13, bold=True, color=(0.1, 0.15, 0.2, 1), size_hint_y=None, height=dp(22) if is_mob else 20, halign='left')
-        lbl_u.bind(size=lbl_u.setter('text_size'))
-        card.add_widget(lbl_u)
-        self.username = TextInput(multiline=False, write_tab=False, size_hint_y=None, height=dp(44) if is_mob else 42, hint_text='Enter 10-digit Mobile No. or admin', font_size=sp(15) if is_mob else 15, padding=[dp(12), dp(10)], background_normal='', background_color=(0.93, 0.96, 0.99, 1), foreground_color=(0.05, 0.1, 0.2, 1))
+        card.add_widget(Label(text='Mobile Number (or Admin ID)', font_size=sp(14) if is_mob else 13.5, bold=True, color=(0, 0, 0, 1), size_hint_y=None, height=dp(22) if is_mob else 22, halign='left'))
+        self.username = TextInput(multiline=False, size_hint_y=None, height=dp(44) if is_mob else 40, hint_text='Enter 10-digit Mobile No.', font_size=sp(15) if is_mob else 15, padding=[dp(10), dp(10)], background_color=(0.95, 0.97, 0.95, 1))
         card.add_widget(self.username)
 
-        lbl_p = Label(text='Password', font_size=sp(13.5) if is_mob else 13, bold=True, color=(0.1, 0.15, 0.2, 1), size_hint_y=None, height=dp(22) if is_mob else 20, halign='left')
-        lbl_p.bind(size=lbl_p.setter('text_size'))
-        card.add_widget(lbl_p)
-        self.password = TextInput(password=True, multiline=False, write_tab=False, size_hint_y=None, height=dp(44) if is_mob else 42, hint_text='Enter Password', font_size=sp(15) if is_mob else 15, padding=[dp(12), dp(10)], background_normal='', background_color=(0.93, 0.96, 0.99, 1), foreground_color=(0.05, 0.1, 0.2, 1))
-        self.password.bind(on_text_validate=self.validate)
+        card.add_widget(Label(text='Password', font_size=sp(14) if is_mob else 13.5, bold=True, color=(0, 0, 0, 1), size_hint_y=None, height=dp(22) if is_mob else 22, halign='left'))
+        self.password = TextInput(password=True, multiline=False, size_hint_y=None, height=dp(44) if is_mob else 40, hint_text='Enter Password', font_size=sp(15) if is_mob else 15, padding=[dp(10), dp(10)], background_color=(0.95, 0.97, 0.95, 1))
         card.add_widget(self.password)
-
         def on_login_mobile_change(inst, val):
             mb = val.strip()
             if len(mb) == 10 and os.path.exists(self.USERS_FILE):
@@ -1341,7 +1278,7 @@ class LoginScreen(Screen):
                             return
                 except Exception: pass
             if not self.login_direct_photo_path:
-                self.lbl_welcome_user.text = 'PRIMARY SCHOOL PANAUTA' if is_mob else 'PORTAL SIGN IN'
+                self.lbl_welcome_user.text = 'PRIMARY SCHOOL PANAUTA'
                 if os.path.exists(default_logo):
                     self.login_user_photo.source = default_logo; self.login_user_photo.reload()
 
@@ -1360,104 +1297,38 @@ class LoginScreen(Screen):
                         rows_u = []
                         for _, r in df_u.iterrows():
                             rd = dict(r)
-                            if str(rd.get('Mobile', '')).strip().replace('.0', '') == mb:
-                                rd['Photo'] = comp_p
+                            if str(rd.get('Mobile', '')).strip().replace('.0', '') == mb: rd['Photo'] = comp_p
                             rows_u.append(rd)
                         pd.DataFrame(rows_u, columns=df_u.columns).to_excel(self.USERS_FILE, index=False)
-                    except Exception:
-                        pass
+                    except Exception: pass
 
         btn_mini_cam.bind(on_press=lambda x: select_file_cross_platform("Select Photo", [("Images", "*.png *.jpg *.jpeg")], _set_login_photo) if kivy_platform == 'win' else capture_mobile_camera_safe(os.path.abspath(os.path.join(self.USER_PHOTO_DIR, f"user_{self.username.text.strip() or 'quick'}.jpg")), _set_login_photo, self._msg_popup))
         btn_mini_gal.bind(on_press=lambda x: select_file_cross_platform("Select Photo", [("Images", "*.png *.jpg *.jpeg")], _set_login_photo))
 
         btns = BoxLayout(spacing=dp(10) if is_mob else 12, size_hint_y=None, height=dp(46) if is_mob else 44)
-        b1 = Button(text='SIGN IN (PASSWORD)', background_normal='', background_color=(0.04, 0.56, 0.26, 1), font_size=sp(13.5) if is_mob else 13.5, bold=True)
+        b1 = Button(text='Sign In (Password)', background_color=(0.05, 0.55, 0.25, 1), font_size=sp(14) if is_mob else 14, bold=True)
         b1.bind(on_press=self.validate)
-        b_otp = Button(text='LOGIN VIA OTP', background_normal='', background_color=(0.05, 0.45, 0.68, 1), font_size=sp(13.5) if is_mob else 13.5, bold=True)
+        b_otp = Button(text='Login via OTP', background_color=(0.04, 0.45, 0.52, 1), font_size=sp(14) if is_mob else 14, bold=True)
         b_otp.bind(on_press=self.open_otp_login_popup)
         btns.add_widget(b1); btns.add_widget(b_otp)
         card.add_widget(btns)
 
         auth_links = BoxLayout(spacing=dp(8) if is_mob else 10, size_hint_y=None, height=dp(42) if is_mob else 40)
-        btn_signup = Button(text='SIGN UP', background_normal='', background_color=(0.12, 0.32, 0.65, 1), font_size=sp(12.5) if is_mob else 12.5, bold=True)
+        btn_signup = Button(text='Sign Up', background_color=(0.08, 0.35, 0.68, 1), font_size=sp(13) if is_mob else 13, bold=True)
         btn_signup.bind(on_press=self.open_signup_popup)
-        btn_forgot = Button(text='FORGOT PASSWORD?', background_normal='', background_color=(0.85, 0.48, 0.05, 1), font_size=sp(12.5) if is_mob else 12.5, bold=True)
+        btn_forgot = Button(text='Forgot Password?', background_color=(0.82, 0.45, 0.05, 1), font_size=sp(13) if is_mob else 13, bold=True)
         btn_forgot.bind(on_press=self.open_forgot_password_popup)
-        b2 = Button(text='EXIT', size_hint_x=0.55, background_normal='', background_color=(0.78, 0.15, 0.15, 1), font_size=sp(12.5) if is_mob else 12.5, bold=True)
+        b2 = Button(text='Exit', size_hint_x=0.55, background_color=(0.75, 0.15, 0.15, 1), font_size=sp(13) if is_mob else 13, bold=True)
         b2.bind(on_press=App.get_running_app().stop)
         auth_links.add_widget(btn_signup); auth_links.add_widget(btn_forgot); auth_links.add_widget(b2)
         card.add_widget(auth_links)
 
-        if is_mob:
-            footer_credit_lbl = Label(text="Designed & Developed by: Mr. Pappu Singh (A.T.)\nPrimary School Panauta, Wazirganj (Budaun) | Mob: 9458500800", font_size=sp(11.5), color=(0.05, 0.2, 0.45, 1), halign='center', valign='middle', size_hint_y=None, height=dp(44))
-            footer_credit_lbl.bind(size=footer_credit_lbl.setter('text_size'))
-            card.add_widget(footer_credit_lbl)
+        footer_credit_lbl = Label(text="Designed & Developed by: Mr. Pappu Singh (A.T.)\nPrimary School Panauta, Wazirganj (Budaun) | Mob: 9458500800", font_size=sp(11.5) if is_mob else 12, color=(0.05, 0.2, 0.45, 1), halign='center', valign='middle', size_hint_y=None, height=dp(44) if is_mob else 45)
+        footer_credit_lbl.bind(size=footer_credit_lbl.setter('text_size'))
+        card.add_widget(footer_credit_lbl)
 
-        shell.add_widget(card)
-        main.add_widget(shell)
-        
-        # ⌨️ Login Screen पर सभी इनपुट और बटन्स के बीच Tab / Enter / Arrow नेविगेशन
-        self.login_tab_chain = [self.username, self.password, b1, b_otp, btn_signup, btn_forgot, b2]
-        self.login_orig_colors = {
-            b1: (0.04, 0.56, 0.26, 1),
-            b_otp: (0.05, 0.45, 0.68, 1),
-            btn_signup: (0.12, 0.32, 0.65, 1),
-            btn_forgot: (0.85, 0.48, 0.05, 1),
-            b2: (0.78, 0.15, 0.15, 1)
-        }
-        self.login_focus_idx = 0
-
-        def _update_login_focus_visuals():
-            for idx_w, w in enumerate(self.login_tab_chain):
-                is_act = (idx_w == self.login_focus_idx)
-                if isinstance(w, TextInput):
-                    w.focus = is_act
-                    w.background_color = (0.88, 1.0, 0.90, 1) if is_act else (0.93, 0.96, 0.99, 1)
-                elif isinstance(w, Button):
-                    if is_act:
-                        w.focus = False
-                        w.state = 'down'
-                        w.background_color = (1.0, 0.78, 0.05, 1)  # फोकस होने पर सुनहरा हाइलाइट
-                    else:
-                        w.state = 'normal'
-                        w.background_color = self.login_orig_colors.get(w, (0.2, 0.4, 0.6, 1))
-
-        self._update_login_focus_visuals = _update_login_focus_visuals
-
-        def _on_login_key_down(window, key, scancode, codepoint, modifiers):
-            if not self.manager or self.manager.current != 'login':
-                return False
-            # यदि कोई पॉपअप (OTP / Sign Up / Forgot Password) खुला हो तो यह हुक दखल न दे
-            from kivy.uix.modalview import ModalView
-            if any(isinstance(c, ModalView) for c in Window.children):
-                return False
-
-            if self.username.focus:
-                self.login_focus_idx = 0
-            elif self.password.focus:
-                self.login_focus_idx = 1
-
-            if key == 9:  # Tab
-                step = -1 if 'shift' in modifiers else 1
-                self.login_focus_idx = (self.login_focus_idx + step) % len(self.login_tab_chain)
-                _update_login_focus_visuals()
-                return True
-            elif key in (13, 271):  # Enter
-                curr_w = self.login_tab_chain[self.login_focus_idx]
-                if curr_w == self.username:
-                    self.login_focus_idx = 1
-                    _update_login_focus_visuals()
-                    return True
-                elif curr_w == self.password:
-                    self.validate(None)
-                    return True
-                elif isinstance(curr_w, Button):
-                    curr_w.state = 'normal'
-                    curr_w.trigger_action()
-                    return True
-            return False
-
-        Window.bind(on_key_down=_on_login_key_down)
+        main.add_widget(card)
+        if not is_mob: main.add_widget(BoxLayout())
         self.add_widget(main)
 
     def _msg_popup(self, title, msg):
@@ -1469,24 +1340,7 @@ class LoginScreen(Screen):
         cb = Button(text='OK', size_hint_y=None, height=dp(42) if is_mob else 38, background_color=(0.05, 0.55, 0.25, 1), bold=True)
         pl.add_widget(cb)
         pop = Popup(title=str(title), content=pl, size_hint=(0.90, 0.36) if is_mob else (0.45, 0.32), background='', background_color=(0.14, 0.14, 0.14, 0.98))
-
-        def _close_msg(ins=None):
-            try:
-                Window.unbind(on_key_down=_on_msg_key)
-            except Exception:
-                pass
-            pop.dismiss()
-
-        def _on_msg_key(window, key, scancode, codepoint, modifiers):
-            if key in (13, 271, 27):  # Enter, Numpad Enter, ya Esc
-                _close_msg()
-                return True
-            return False
-
-        cb.bind(on_press=_close_msg)
-        pop.bind(on_dismiss=lambda x: Window.unbind(on_key_down=_on_msg_key))
-        Window.bind(on_key_down=_on_msg_key)
-        pop.open()
+        cb.bind(on_press=pop.dismiss); pop.open()
 
     def _dispatch_sms_or_popup_otp(self, mobile_no, otp_code, purpose_label="Verification"):
         if kivy_platform == 'android':
@@ -1835,11 +1689,6 @@ class LoginScreen(Screen):
                 json.dump(data_to_save, f_rem)
         except Exception:
             pass
-    
-    def on_enter(self, *args):
-        self.login_focus_idx = 0
-        if hasattr(self, '_update_login_focus_visuals'):
-            Clock.schedule_once(lambda dt: self._update_login_focus_visuals(), 0.1)
 
     def validate(self, instance):
         u_in, p_in = self.username.text.strip(), self.password.text.strip()
