@@ -2043,7 +2043,7 @@ class DashboardScreen(Screen):
         tbl_grid.add_widget(_make_stat_tile("SCHOOL UDISE & BLOCK", "09191204201 | Wazirganj", (0.93, 0.97, 1.0, 1)))
         tbl_grid.add_widget(_make_stat_tile(
             f"STAFF ({insp_stats.get('staff', 0)}) & SMC ({insp_stats.get('smc', 0)})",
-            f"Staff Pres: {insp_stats.get('staff_present', 0)} | Abs: {insp_stats.get('staff_absent', 0)}",
+            f"Pres: {insp_stats.get('staff_present', 0)} | Abs: {insp_stats.get('staff_absent', 0)} | Trg: {insp_stats.get('staff_training', 0)}",
             (0.95, 0.94, 0.99, 1),
             (0.25, 0.15, 0.55, 1)
         ))
@@ -2394,7 +2394,7 @@ class DashboardScreen(Screen):
             except Exception:
                 pass
 
-    # 📷 🔴🔵 [TODAY'S DAILY ATTENDANCE SCANNER + EDITABLE VERIFICATION TABLE]
+    # 📷 ✍️ [TODAY'S STUDENT ATTENDANCE: AI REGISTER SCAN + MANUAL CLASS-WISE ENTRY]
     def open_today_daily_attendance_scanner(self):
         from datetime import datetime
         now = datetime.today()
@@ -2410,43 +2410,115 @@ class DashboardScreen(Screen):
             except Exception:
                 pass
 
+        # पहले से सेव आज की क्लास-वाइज़ उपस्थिति लोड करें (यदि हो)
+        existing_cls_counts = {f'Class {i}': {'b': 0, 'g': 0} for i in range(1, 6)}
+        DAILY_ATT_DB = 'Daily_Attendance_Log.xlsx'
+        if os.path.exists(DAILY_ATT_DB):
+            try:
+                df_ex = pd.read_excel(DAILY_ATT_DB, dtype=str)
+                for _, rx in df_ex.iterrows():
+                    if str(rx.get('Date', '')).strip() == today_str:
+                        cn = str(rx.get('Class', '')).strip()
+                        if cn in existing_cls_counts:
+                            existing_cls_counts[cn]['b'] = int(float(rx.get('Boys Present', 0) or 0))
+                            existing_cls_counts[cn]['g'] = int(float(rx.get('Girls Present', 0) or 0))
+            except Exception:
+                pass
+
         self._today_att_pages = []
         pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 16, spacing=dp(8))
         lbl_i = Label(
-            text=f"Today's Student Attendance ({today_str}):\n1. Capture or upload photos of Class 1 to 5 registers.\n2. Scan & verify/edit Present/Absent rows below before saving live.",
+            text=f"Today's Student Attendance ({today_str}):\nScan Register Pages OR directly enter/edit Boys & Girls count below.",
             color=(1, 1, 1, 1),
             font_size=sp(12),
             size_hint_y=None,
-            height=dp(54),
+            height=dp(44),
             halign='left'
         )
         lbl_i.bind(size=lbl_i.setter('text_size'))
         pl.add_widget(lbl_i)
 
-        in_key = CustomText(text=saved_key, hint_text='Paste Gemini API Key', password=True, multiline=False, size_hint_y=None, height=dp(40))
+        in_key = CustomText(text=saved_key, hint_text='Gemini API Key (For Register Scan)', password=True, multiline=False, size_hint_y=None, height=dp(38))
         pl.add_widget(in_key)
 
         row_add = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(42))
         btn_cam = Button(text='+ CAPTURE REGISTER', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(11.5))
         btn_gal = Button(text='+ GALLERY PAGES', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(11.5))
-        btn_go = Button(text='SCAN & PREVIEW', background_normal='', background_color=(0.45, 0.18, 0.68, 1), bold=True, font_size=sp(11.5))
+        btn_go = Button(text='SCAN & FILL', background_normal='', background_color=(0.45, 0.18, 0.68, 1), bold=True, font_size=sp(11.5))
         row_add.add_widget(btn_cam)
         row_add.add_widget(btn_gal)
         row_add.add_widget(btn_go)
         pl.add_widget(row_add)
 
-        st_lbl = Label(text='Register Pages Added: 0  |  Boys: 0 | Girls: 0 | Total: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(12.5), size_hint_y=None, height=dp(26))
+        st_lbl = Label(text='Pages: 0  |  Live Total -> Boys: 0 | Girls: 0 | Total: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(12.5), size_hint_y=None, height=dp(26))
         pl.add_widget(st_lbl)
 
-        # एडिटेबल प्रिव्यू टेबल (सेव होने से पहले सुधारने के लिए)
-        prev_scroll = ScrollView(do_scroll_x=True, do_scroll_y=True, size_hint=(1, 1))
-        prev_grid = GridLayout(cols=5, spacing=(2, 2), size_hint_x=None, size_hint_y=None, padding=2)
-        prev_grid.bind(minimum_height=prev_grid.setter('height'))
-        col_w_s = [dp(70), dp(155), dp(85), dp(80), dp(105)] if is_mob else [75, 180, 95, 85, 110]
-        prev_grid.width = sum(col_w_s)
-        prev_grid.cols_minimum = {i: col_w_s[i] for i in range(5)}
-        prev_scroll.add_widget(prev_grid)
-        pl.add_widget(prev_scroll)
+        # क्लास-वाइज़ एडिटेबल टेबल (Class 1 से Class 5 तक Manual + Auto Scan दोनों के लिए)
+        tbl_scroll = ScrollView(do_scroll_x=True, do_scroll_y=True, size_hint=(1, 1))
+        cls_grid = GridLayout(cols=4, spacing=(4, 4), size_hint_x=None, size_hint_y=None, padding=4)
+        cls_grid.bind(minimum_height=cls_grid.setter('height'))
+        col_w_c = [dp(95), dp(105), dp(105), dp(105)] if is_mob else [130, 145, 145, 145]
+        cls_grid.width = sum(col_w_c)
+        cls_grid.cols_minimum = {i: col_w_c[i] for i in range(4)}
+
+        hdrs_c = ['CLASS', 'BOYS PRESENT', 'GIRLS PRESENT', 'TOTAL (AUTO)']
+        for idx_h, h_t in enumerate(hdrs_c):
+            lh = Label(text=h_t, bold=True, color=(1, 1, 1, 1), font_size=sp(11.5) if is_mob else 12, size_hint=(None, None), width=col_w_c[idx_h], height=dp(36) if is_mob else 32)
+            with lh.canvas.before:
+                Color(0.05, 0.25, 0.45, 1)
+                lh.r = Rectangle(size=lh.size, pos=lh.pos)
+            lh.bind(size=lambda ins, val: setattr(ins.r, 'size', ins.size), pos=lambda ins, val: setattr(ins.r, 'pos', ins.pos))
+            cls_grid.add_widget(lh)
+
+        class_input_rows = {}
+
+        def _recalc_all_classes(*args):
+            tot_b, tot_g = 0, 0
+            for c_name, w_dict in class_input_rows.items():
+                try:
+                    b_v = int(float(w_dict['boys'].text.strip() or 0))
+                except Exception:
+                    b_v = 0
+                try:
+                    g_v = int(float(w_dict['girls'].text.strip() or 0))
+                except Exception:
+                    g_v = 0
+                row_t = b_v + g_v
+                w_dict['total_lbl'].text = str(row_t)
+                tot_b += b_v
+                tot_g += g_v
+            st_lbl.text = f"Pages: {len(self._today_att_pages)}  |  Live Total -> Boys: {tot_b} | Girls: {tot_g} | Total: {tot_b + tot_g}"
+
+        row_h = dp(42) if is_mob else 36
+        for i in range(1, 6):
+            c_key = f'Class {i}'
+            lc = Label(text=c_key, bold=True, color=(1, 1, 1, 1), font_size=sp(12.5) if is_mob else 13, size_hint=(None, None), width=col_w_c[0], height=row_h)
+            with lc.canvas.before:
+                Color(0.20, 0.22, 0.26, 1)
+                lc.r = Rectangle(size=lc.size, pos=lc.pos)
+            lc.bind(size=lambda ins, val: setattr(ins.r, 'size', ins.size), pos=lambda ins, val: setattr(ins.r, 'pos', ins.pos))
+
+            in_b = CustomText(text=str(existing_cls_counts[c_key]['b']), input_filter='int', multiline=False, halign='center', size_hint=(None, None), width=col_w_c[1], height=row_h)
+            in_g = CustomText(text=str(existing_cls_counts[c_key]['g']), input_filter='int', multiline=False, halign='center', size_hint=(None, None), width=col_w_c[2], height=row_h)
+
+            lbl_t = Label(text='0', bold=True, color=(0.4, 1, 0.5, 1), font_size=sp(13) if is_mob else 13.5, size_hint=(None, None), width=col_w_c[3], height=row_h)
+            with lbl_t.canvas.before:
+                Color(0.16, 0.25, 0.18, 1)
+                lbl_t.r = Rectangle(size=lbl_t.size, pos=lbl_t.pos)
+            lbl_t.bind(size=lambda ins, val: setattr(ins.r, 'size', ins.size), pos=lambda ins, val: setattr(ins.r, 'pos', ins.pos))
+
+            in_b.bind(text=_recalc_all_classes)
+            in_g.bind(text=_recalc_all_classes)
+
+            cls_grid.add_widget(lc)
+            cls_grid.add_widget(in_b)
+            cls_grid.add_widget(in_g)
+            cls_grid.add_widget(lbl_t)
+            class_input_rows[c_key] = {'boys': in_b, 'girls': in_g, 'total_lbl': lbl_t}
+
+        tbl_scroll.add_widget(cls_grid)
+        pl.add_widget(tbl_scroll)
+        _recalc_all_classes()
 
         row_act = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(44))
         btn_save_live = Button(text='SAVE & UPDATE LIVE', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12))
@@ -2456,53 +2528,14 @@ class DashboardScreen(Screen):
         pl.add_widget(row_act)
 
         pop = Popup(
-            title="Today's Student Attendance Scanner & Verification",
+            title="Today's Student Attendance (AI Scan + Manual Entry)",
             content=pl,
-            size_hint=(0.96, 0.88) if is_mob else (0.72, 0.84),
+            size_hint=(0.95, 0.85) if is_mob else (0.62, 0.78),
             auto_dismiss=False,
             background='',
             background_color=(0.14, 0.14, 0.14, 0.98)
         )
         btn_cls.bind(on_press=lambda x: [self._cleanup_temp_scan_images(self._today_att_pages), pop.dismiss()])
-
-        editable_st_widgets = []
-
-        def _recalc_live_preview_tally(*args):
-            b_c, g_c = 0, 0
-            for rec_d, sp_w in editable_st_widgets:
-                if sp_w.text.strip() == 'Present':
-                    if rec_d['is_girl']:
-                        g_c += 1
-                    else:
-                        b_c += 1
-            st_lbl.text = f"Pages: {len(self._today_att_pages)}  |  Live Tally -> Boys: {b_c} | Girls: {g_c} | Total: {b_c + g_c}"
-
-        def _render_student_preview_rows(scanned_rows_list):
-            prev_grid.clear_widgets()
-            editable_st_widgets.clear()
-            hdrs = ['SR NO', 'STUDENT NAME', 'CLASS', 'GENDER', 'STATUS']
-            for idx_h, h_txt in enumerate(hdrs):
-                lh = Label(text=h_txt, bold=True, color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=col_w_s[idx_h], height=dp(34) if is_mob else 30)
-                with lh.canvas.before:
-                    Color(0.05, 0.25, 0.45, 1)
-                    lh.r = Rectangle(size=lh.size, pos=lh.pos)
-                lh.bind(size=lambda ins, val: setattr(ins.r, 'size', ins.size), pos=lambda ins, val: setattr(ins.r, 'pos', ins.pos))
-                prev_grid.add_widget(lh)
-
-            row_h = dp(38) if is_mob else 34
-            for rec in scanned_rows_list:
-                g_txt = 'Girl' if rec['is_girl'] else 'Boy'
-                vals = [rec['sr_no'], rec['name'], rec['class'], g_txt]
-                for c_i, v_t in enumerate(vals):
-                    lc = Label(text=str(v_t), color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=col_w_s[c_i], height=row_h)
-                    prev_grid.add_widget(lc)
-
-                sp_st = CustomSpinner(text=rec['status'], values=('Present', 'Absent'), size_hint=(None, None), width=col_w_s[4], height=row_h)
-                sp_st.bind(text=_recalc_live_preview_tally)
-                prev_grid.add_widget(sp_st)
-                editable_st_widgets.append((rec, sp_st))
-
-            _recalc_live_preview_tally()
 
         def _add_pgs(plist):
             if isinstance(plist, str):
@@ -2510,7 +2543,7 @@ class DashboardScreen(Screen):
             for p in plist:
                 if p and os.path.exists(p) and p not in self._today_att_pages:
                     self._today_att_pages.append(p)
-            _recalc_live_preview_tally()
+            _recalc_all_classes()
 
         def _cam_capture_today(x):
             import random
@@ -2569,7 +2602,7 @@ class DashboardScreen(Screen):
         def _process_today_registers(x):
             api_key = in_key.text.strip()
             if not api_key or not self._today_att_pages:
-                self.popup('Alert', 'Please enter API Key and add at least 1 register page photo!')
+                self.popup('Alert', 'Please add register photo(s) first, OR enter numbers directly in table below!')
                 return
             try:
                 with open(api_cfg_file, 'w', encoding='utf-8') as fk:
@@ -2577,119 +2610,168 @@ class DashboardScreen(Screen):
             except Exception:
                 pass
 
-            st_lbl.text = 'Scanning register pages... Please verify table below after scan!'
+            st_lbl.text = 'Scanning register pages & filling Class 1-5 boxes...'
             btn_go.disabled = True
             pages_cp = list(self._today_att_pages)
             day_num = now.day
 
             db_students_map = {}
+            db_name_map = {}
             if os.path.exists(EXCEL_FILE):
                 try:
                     all_st = self._get_fast_excel_records(EXCEL_FILE)
                     tc_srs = self._get_tc_issued_sr_set() if hasattr(self, '_get_tc_issued_sr_set') else set()
-                    curr_y = now.year if now.month >= 4 else (now.year - 1)
-                    curr_s = f"{curr_y}-{curr_y+1}"
                     for r in all_st:
-                        if hasattr(self, '_is_student_active_in_session') and not self._is_student_active_in_session(r, curr_s, tc_srs):
+                        raw_sr = str(r.get('SR NO', '')).strip().split('.')[0].strip()
+                        sr_digits = ''.join(filter(str.isdigit, raw_sr))
+                        if sr_digits and sr_digits in tc_srs:
                             continue
-                        sr_k = str(r.get('SR NO', '')).strip().split('.')[0].strip()
-                        if sr_k:
-                            db_students_map[sr_k] = {
-                                'name': str(r.get('NAME', '')).strip().upper(),
-                                'class': str(r.get('CLASS', 'Class 1')).strip(),
-                                'gender': str(r.get('GENDER', '')).strip().lower()
-                            }
+                        cls_db = str(r.get('CLASS', '')).strip()
+                        gen_db = str(r.get('GENDER', r.get('SEX', ''))).strip().lower()
+                        st_n_clean = ''.join(c for c in str(r.get('NAME', '')).upper() if c.isalpha())
+                        info_obj = {'class': cls_db, 'gender': gen_db, 'sr': sr_digits}
+                        if sr_digits:
+                            db_students_map[sr_digits] = info_obj
+                        if st_n_clean and cls_db:
+                            db_name_map[(cls_db, st_n_clean)] = info_obj
+                            if st_n_clean not in db_name_map:
+                                db_name_map[st_n_clean] = info_obj
                 except Exception:
                     pass
 
             def _bg_count():
                 try:
-                    import base64, json
-                    prompt_t = (
-                        f"Examine {len(pages_cp)} Indian school attendance register page(s). "
-                        f"Locate the vertical column directly under the date number '{day_num}'. "
-                        f"If column '{day_num}' is empty/blank, set \"is_blank\": true and \"rows\": []. Do NOT shift to column '{day_num - 1}'. "
-                        f"Only if column '{day_num}' genuinely has handwritten P/A letters, set \"is_blank\": false and list every row's sr_no, student_name, ink_gender ('Girl' if red ink, 'Boy' if blue ink), and exact mark ('P' or 'A'). "
-                        f"Return JSON: {{\"date_col\": \"{day_num}\", \"is_blank\": false, \"rows\": [{{\"sr_no\": \"1333\", \"student_name\": \"...\", \"ink_gender\": \"Girl\", \"status\": \"P\"}}]}}"
-                    )
-                    parts = [{"text": prompt_t}]
-                    for p_im in pages_cp:
-                        with open(p_im, 'rb') as fi:
-                            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
+                    import base64, json, io
+                    from PIL import Image as PILImage
 
-                    raw_t = self._call_gemini_vision_api(api_key, parts, timeout_sec=90)
-                    res_obj = json.loads(raw_t)
-                    row_items = res_obj.get('rows', []) if isinstance(res_obj, dict) else res_obj
-                    if isinstance(res_obj, dict) and res_obj.get('is_blank') is True:
-                        row_items = []
+                    all_extracted_rows = []
+                    valid_pages = [p for p in pages_cp if p and os.path.exists(p)]
 
-                    def _populate_preview_ui(dt):
-                        preview_records = []
-                        for item in row_items:
-                            sr_val = str(item.get('sr_no', '')).strip().split('.')[0].strip()
-                            db_info = db_students_map.get(sr_val, {})
-                            st_name = db_info.get('name') or str(item.get('student_name', 'Unknown')).strip().upper()
-                            c_nm = db_info.get('class') or str(item.get('class', 'Class 1')).strip()
+                    for pg_idx, p_im in enumerate(valid_pages, start=1):
+                        Clock.schedule_once(lambda dt, idx=pg_idx, tot=len(valid_pages): setattr(st_lbl, 'text', f'Scanning Full Page {idx} of {tot} (Class Header + SR/Name)...'), 0)
 
-                            g_db = db_info.get('gender', '')
-                            if g_db:
+                        with PILImage.open(p_im) as im_orig:
+                            im_rgb = im_orig.convert('RGB')
+                            w_img, h_img = im_rgb.size
+                            if w_img > 1800:
+                                new_h = int((1800.0 / w_img) * h_img)
+                                im_rgb = im_rgb.resize((1800, new_h), PILImage.Resampling.LANCZOS)
+                            buf_io = io.BytesIO()
+                            im_rgb.save(buf_io, format='JPEG', quality=90)
+                            b64_img = base64.b64encode(buf_io.getvalue()).decode('utf-8')
+
+                        prompt_t = (
+                            f"You are reading ONE full open Indian primary school attendance register spread (Page {pg_idx}). "
+                            f"1. Look at the top of the left page to read the exact Class header (e.g., 'CLASS-1', 'CLASS-2', 'CLASS-3', 'CLASS-4', or 'CLASS-5'). "
+                            f"2. Look at the right page date columns (13 to 31). Locate date column '{day_num}'. If column '{day_num}' is blank (e.g. Sunday), use the RIGHTMOST filled date column that has handwritten P/A marks (such as '26'). "
+                            f"3. Read EVERY student row from top to bottom. For each row extract: "
+                            f"   - 's': Admission No (Col 2, leave '' if blank). "
+                            f"   - 'n': Student Name (Col 3). "
+                            f"   - 'c': Exact Class ('Class 1', 'Class 2', 'Class 3', 'Class 4', or 'Class 5'). "
+                            f"   - 'g': Ink color of Student Name in Col 3 ('G' if RED ink, 'B' if BLUE ink). "
+                            f"   - 'm': Mark in the target date column ('P' if blue ink P, 'A' if red ink A). "
+                            f"Return ONLY JSON: {{\"rows\": [{{\"s\": \"1347\", \"n\": \"Bharti\", \"c\": \"Class 4\", \"g\": \"G\", \"m\": \"P\"}}]}}"
+                        )
+
+                        parts = [
+                            {"text": prompt_t},
+                            {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}}
+                        ]
+                        raw_t = self._call_gemini_vision_api(api_key, parts, timeout_sec=90)
+                        try:
+                            res_obj = json.loads(raw_t)
+                        except Exception:
+                            last_b = raw_t.rfind('}')
+                            res_obj = json.loads(raw_t[:last_b+1] + ']}') if last_b != -1 else {'rows': []}
+
+                        pg_rows = res_obj.get('rows', []) if isinstance(res_obj, dict) else res_obj
+                        if isinstance(pg_rows, list):
+                            all_extracted_rows.extend(pg_rows)
+
+                    def _fill_table_ui(dt):
+                        tally = {f'Class {i}': {'b': 0, 'g': 0} for i in range(1, 6)}
+                        seen_keys = set()
+
+                        for idx_r, item in enumerate(all_extracted_rows):
+                            st_mark = str(item.get('m', item.get('status', ''))).strip().upper()
+                            if st_mark not in ['P', 'PRESENT', '1', '✓']:
+                                continue
+
+                            raw_s = str(item.get('s', item.get('sr_no', ''))).strip().split('.')[0].strip()
+                            sr_val = ''.join(filter(str.isdigit, raw_s))
+                            st_nm_raw = str(item.get('n', '')).strip().upper()
+                            st_nm_alpha = ''.join(c for c in st_nm_raw if c.isalpha())
+
+                            # पेज की क्लास को मानकीकृत ('Class 1'..'Class 5') करें
+                            raw_c_digits = ''.join(filter(str.isdigit, str(item.get('c', ''))))
+                            page_cls = f"Class {raw_c_digits[0]}" if raw_c_digits and raw_c_digits[0] in '12345' else ''
+
+                            # 1. पहले SR No से, फिर (Class + Name) से, और फिर Name से Student Database में खोजें
+                            db_info = db_students_map.get(sr_val) if sr_val else None
+                            if not db_info and page_cls and st_nm_alpha:
+                                db_info = db_name_map.get((page_cls, st_nm_alpha))
+                            if not db_info and st_nm_alpha:
+                                db_info = db_name_map.get(st_nm_alpha)
+
+                            if db_info:
+                                c_nm = db_info.get('class', page_cls)
+                                g_db = db_info.get('gender', '')
                                 is_girl = any(k in g_db for k in ['girl', 'female', 'f'])
+                                dedup_k = f"SR_{db_info['sr']}" if db_info.get('sr') else f"NM_{c_nm}_{st_nm_alpha}"
                             else:
-                                is_girl = ('girl' in str(item.get('ink_gender', '')).lower())
+                                c_nm = page_cls if page_cls in tally else 'Class 1'
+                                g_ink = str(item.get('g', '')).strip().upper()
+                                is_girl = g_ink.startswith('G')
+                                dedup_k = f"RAW_{c_nm}_{st_nm_alpha}_{idx_r}"
 
-                            st_mark = str(item.get('status', '')).strip().upper()
-                            status_txt = 'Present' if st_mark in ['P', 'PRESENT', '1', '✓'] else 'Absent'
+                            if dedup_k in seen_keys:
+                                continue
+                            seen_keys.add(dedup_k)
 
-                            preview_records.append({
-                                'sr_no': sr_val or '---',
-                                'name': st_name,
-                                'class': c_nm,
-                                'is_girl': is_girl,
-                                'status': status_txt
-                            })
+                            if c_nm not in tally:
+                                continue
 
-                        _render_student_preview_rows(preview_records)
+                            if is_girl:
+                                tally[c_nm]['g'] += 1
+                            else:
+                                tally[c_nm]['b'] += 1
+
+                        for ck, w_d in class_input_rows.items():
+                            w_d['boys'].text = str(tally[ck]['b'])
+                            w_d['girls'].text = str(tally[ck]['g'])
+                        _recalc_all_classes()
                         btn_go.disabled = False
-                        if not preview_records:
-                            st_lbl.text = f"Column {day_num} is blank (0 Present). Click SAVE & UPDATE LIVE if needed."
 
-                    Clock.schedule_once(_populate_preview_ui, 0)
+                    Clock.schedule_once(_fill_table_ui, 0)
                 except Exception as ex:
                     err_s = str(ex)
                     Clock.schedule_once(lambda dt: [setattr(btn_go, 'disabled', False), self.popup('Scan Error', err_s)], 0)
-                finally:
-                    self._cleanup_temp_scan_images(pages_cp)
-
+            
             import threading
             threading.Thread(target=_bg_count, daemon=True).start()
 
         btn_go.bind(on_press=_process_today_registers)
 
         def _save_verified_student_att(x):
-            DAILY_ATT_DB = 'Daily_Attendance_Log.xlsx'
-            class_tally = {}
-            tot_b, tot_g = 0, 0
-
-            for rec, sp_st in editable_st_widgets:
-                if sp_st.text.strip() != 'Present':
-                    continue
-                c_nm = rec['class']
-                if c_nm not in class_tally:
-                    class_tally[c_nm] = {'b': 0, 'g': 0}
-                if rec['is_girl']:
-                    class_tally[c_nm]['g'] += 1
-                    tot_g += 1
-                else:
-                    class_tally[c_nm]['b'] += 1
-                    tot_b += 1
-
             new_rows = []
-            for c_k, cnts in class_tally.items():
-                new_rows.append({
-                    'Date': today_str, 'Class': c_k,
-                    'Boys Present': cnts['b'], 'Girls Present': cnts['g'],
-                    'Total Present': cnts['b'] + cnts['g']
-                })
+            tot_b, tot_g = 0, 0
+            for c_k, w_d in class_input_rows.items():
+                try:
+                    b_v = int(float(w_d['boys'].text.strip() or 0))
+                except Exception:
+                    b_v = 0
+                try:
+                    g_v = int(float(w_d['girls'].text.strip() or 0))
+                except Exception:
+                    g_v = 0
+                tot_b += b_v
+                tot_g += g_v
+                if (b_v + g_v) > 0:
+                    new_rows.append({
+                        'Date': today_str, 'Class': c_k,
+                        'Boys Present': b_v, 'Girls Present': g_v,
+                        'Total Present': b_v + g_v
+                    })
 
             if os.path.exists(DAILY_ATT_DB):
                 df_o = pd.read_excel(DAILY_ATT_DB, dtype=str)
@@ -2702,6 +2784,7 @@ class DashboardScreen(Screen):
             elif new_rows:
                 pd.DataFrame(new_rows).to_excel(DAILY_ATT_DB, index=False)
 
+            self._cleanup_temp_scan_images(self._today_att_pages)
             pop.dismiss()
             self.show_welcome(force_reload=True)
             self.popup('Today Attendance Saved!', f"Date: {today_str}\nBoys Present: {tot_b}\nGirls Present: {tot_g}\nTotal Present: {tot_b + tot_g}\nLive Summary & Monthly Log Updated!")
@@ -2709,7 +2792,7 @@ class DashboardScreen(Screen):
         btn_save_live.bind(on_press=_save_verified_student_att)
         pop.open()
 
-    # 👨‍🏫 📷 [TEACHER DAILY ATTENDANCE SCANNER + EDITABLE PREVIEW TABLE]
+    # 👨‍🏫 📷 [TEACHER DAILY ATTENDANCE SCANNER: ZOOM CROP + PRESENT / ABSENT / ON TRAINING]
     def open_teacher_daily_attendance_scanner(self):
         from datetime import datetime
         now = datetime.today()
@@ -2725,7 +2808,6 @@ class DashboardScreen(Screen):
             except Exception:
                 pass
 
-        # Staff_Database.xlsx से सभी कार्यरत शिक्षकों की सूची लोड करें
         staff_master = []
         if os.path.exists('Staff_Database.xlsx'):
             try:
@@ -2750,7 +2832,7 @@ class DashboardScreen(Screen):
         self._tch_att_pages = []
         pl = BoxLayout(orientation='vertical', padding=dp(14) if is_mob else 16, spacing=dp(8))
         lbl_i = Label(
-            text=f"Teacher Attendance Scanner ({today_str}):\n1. Capture or select Teacher Attendance Register page.\n2. Verify/Edit Status, Leave Type (CL/ML/CCL/EL) & Ref. No. before saving.",
+            text=f"Teacher Attendance Scanner ({today_str}):\n1. Capture or select Teacher Register page.\n2. Verify Status (Present / Absent / On Training), Leave Type & Ref. No. / Note.",
             color=(1, 1, 1, 1),
             font_size=sp(12),
             size_hint_y=None,
@@ -2775,11 +2857,10 @@ class DashboardScreen(Screen):
         st_lbl = Label(text=f'Loaded {len(staff_master)} Teachers  |  Photos: 0', color=(1, 1, 0.6, 1), bold=True, font_size=sp(12), size_hint_y=None, height=dp(24))
         pl.add_widget(st_lbl)
 
-        # एडिटेबल प्रिव्यू टेबल एरिया (सेव से पहले सुधारने के लिए)
         prev_scroll = ScrollView(do_scroll_x=True, do_scroll_y=True, size_hint=(1, 1))
         prev_grid = GridLayout(cols=7, spacing=(2, 2), size_hint_x=None, size_hint_y=None, padding=2)
         prev_grid.bind(minimum_height=prev_grid.setter('height'))
-        col_w_t = [dp(85), dp(145), dp(115), dp(70), dp(95), dp(95), dp(130)] if is_mob else [80, 140, 110, 65, 90, 90, 130]
+        col_w_t = [dp(80), dp(145), dp(115), dp(70), dp(115), dp(90), dp(145)] if is_mob else [75, 140, 110, 65, 110, 85, 145]
         prev_grid.width = sum(col_w_t)
         prev_grid.cols_minimum = {i: col_w_t[i] for i in range(7)}
         prev_scroll.add_widget(prev_grid)
@@ -2795,19 +2876,19 @@ class DashboardScreen(Screen):
         pop = Popup(
             title='Teacher Daily Attendance Scanner & Verification',
             content=pl,
-            size_hint=(0.96, 0.88) if is_mob else (0.76, 0.84),
+            size_hint=(0.96, 0.88) if is_mob else (0.78, 0.84),
             auto_dismiss=False,
             background='',
             background_color=(0.14, 0.14, 0.14, 0.98)
         )
-        btn_cls.bind(on_press=pop.dismiss)
+        btn_cls.bind(on_press=lambda x: [self._cleanup_temp_scan_images(self._tch_att_pages), pop.dismiss()])
 
         editable_rows_widgets = []
 
         def _render_editable_preview(records_list):
             prev_grid.clear_widgets()
             editable_rows_widgets.clear()
-            hdrs = ['EHRMS ID', 'Teacher Name', 'Designation', 'Gender', 'Status', 'Leave Type', 'Leave Ref. No.']
+            hdrs = ['EHRMS ID', 'Teacher Name', 'Designation', 'Gender', 'Status', 'Leave Type', 'Ref. No. / Training Note']
             for idx_h, h_txt in enumerate(hdrs):
                 lh = Label(text=h_txt, bold=True, color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=col_w_t[idx_h], height=dp(34) if is_mob else 30)
                 with lh.canvas.before:
@@ -2822,21 +2903,27 @@ class DashboardScreen(Screen):
                     lc = Label(text=str(rec.get(key_n, '')), color=(1, 1, 1, 1), font_size=sp(11) if is_mob else 11, size_hint=(None, None), width=col_w_t[idx_c], height=row_h)
                     prev_grid.add_widget(lc)
 
-                st_val = 'Absent' if 'abs' in str(rec.get('status', '')).lower() else 'Present'
-                sp_st = CustomSpinner(text=st_val, values=('Present', 'Absent'), size_hint=(None, None), width=col_w_t[4], height=row_h)
+                raw_st = str(rec.get('status', 'Present')).strip().lower()
+                if 'train' in raw_st or 'duty' in raw_st:
+                    st_val = 'On Training'
+                elif 'abs' in raw_st:
+                    st_val = 'Absent'
+                else:
+                    st_val = 'Present'
+
+                sp_st = CustomSpinner(text=st_val, values=('Present', 'Absent', 'On Training'), size_hint=(None, None), width=col_w_t[4], height=row_h)
 
                 lv_raw = str(rec.get('leave_type', 'None')).strip().upper()
-                lv_val = lv_raw if lv_raw in ['CL', 'ML', 'CCL', 'EL'] else 'None'
-                sp_lv = CustomSpinner(text=lv_val, values=('None', 'CL', 'ML', 'CCL', 'EL'), size_hint=(None, None), width=col_w_t[5], height=row_h)
+                lv_val = lv_raw if lv_raw in ['CL', 'ML', 'CCL', 'EL', 'Training'] else 'None'
+                sp_lv = CustomSpinner(text=lv_val, values=('None', 'CL', 'ML', 'CCL', 'EL', 'Training'), size_hint=(None, None), width=col_w_t[5], height=row_h)
 
-                in_ref = CustomText(text=str(rec.get('ref_no', '')).strip(), hint_text='Ref No.', multiline=False, size_hint=(None, None), width=col_w_t[6], height=row_h)
+                in_ref = CustomText(text=str(rec.get('ref_no', '')).strip(), hint_text='Ref / Note', multiline=False, size_hint=(None, None), width=col_w_t[6], height=row_h)
 
                 prev_grid.add_widget(sp_st)
                 prev_grid.add_widget(sp_lv)
                 prev_grid.add_widget(in_ref)
                 editable_rows_widgets.append((rec, sp_st, sp_lv, in_ref))
 
-        # शुरुआत में सभी शिक्षकों को Default Present के साथ प्रिव्यू में दिखा दें ताकि मैन्युअल एडिट भी हो सके
         init_list = [{'ehrms': s['ehrms'], 'name': s['name'], 'designation': s['designation'], 'gender': s['gender'], 'status': 'Present', 'leave_type': 'None', 'ref_no': ''} for s in staff_master]
         _render_editable_preview(init_list)
 
@@ -2907,27 +2994,44 @@ class DashboardScreen(Screen):
             if not api_key or not self._tch_att_pages:
                 self.popup('Alert', 'Please add at least 1 Teacher Register photo first!')
                 return
-            st_lbl.text = 'Scanning Teacher Register... Please verify table below after scan!'
+            st_lbl.text = 'Zoom-Scanning Teacher Names & Date Columns...'
             btn_scan.disabled = True
             pages_cp = list(self._tch_att_pages)
             day_num = now.day
 
             def _bg_tch_ocr():
                 try:
-                    import base64, json
+                    import base64, json, io
+                    from PIL import Image as PILImage
+
+                    parts = []
                     prompt_t = (
-                        f"Read {len(pages_cp)} Indian school Teacher Attendance Register photo(s) for date {today_str} (day {day_num} or the rightmost filled date column). "
-                        f"Match each row with this staff list: {json.dumps(staff_master)}. "
-                        "CRITICAL ATTENDANCE RULE: "
-                        "1. PRESENT teacher: The cell contains arrival/departure TIME (like 08:00, 08:55, 02:00, 03:00) AND teacher's signature. "
-                        "2. ABSENT teacher: NO arrival/departure time is written in the cell; instead, leave details (CL, ML, CCL, EL, Leave, or a Reference Number) are written in RED or BLUE pen. "
-                        "For every teacher in the staff list, determine status ('Present' or 'Absent'). If 'Absent', extract leave_type ('CL', 'ML', 'CCL', or 'EL') and exact ref_no (Reference Number written in the cell). "
-                        "Return ONLY JSON array: [{\"ehrms\": \"123456\", \"name\": \"...\", \"status\": \"Absent\", \"leave_type\": \"CL\", \"ref_no\": \"12345\"}]"
+                        f"This stitched image shows Teacher Names (left) aligned horizontally with Date Columns 19 to 31 (right) for today {today_str} (day {day_num}). "
+                        f"Match the teacher rows from top to bottom with this staff list: {json.dumps(staff_master)}. "
+                        f"Step 1: Look at date column '{day_num}'. If column '{day_num}' is blank (like Sunday), pick the RIGHTMOST filled date column that has entries (such as column '26'). "
+                        "Step 2: Read EACH teacher's block (4 sub-rows: आने का समय, हस्ताक्षर, जाने का समय, हस्ताक्षर) in that target date column and classify into ONE of 3 statuses: "
+                        " 1. 'Present': Arrival/departure time (e.g., 8:50, 3:00) AND teacher's signature are written. "
+                        " 2. 'On Training': No signature/time, instead training or official duty text is written (e.g., 'Training', 'Training at BRC', 'BRC', 'Duty'). Set leave_type='Training' and ref_no=exact text written (e.g., 'Training at BRC'). "
+                        " 3. 'Absent': Leave type (CL, ML, CCL, EL) and/or Leave Reference Number (e.g., 'CL - 48212372') is written. "
+                        "Return ONLY JSON array: [{\"ehrms\": \"62456\", \"name\": \"DHARMENDRA KUMAR\", \"status\": \"Absent\", \"leave_type\": \"CL\", \"ref_no\": \"48212372\"}]"
                     )
-                    parts = [{"text": prompt_t}]
+                    parts.append({"text": prompt_t})
+
                     for p_im in pages_cp:
-                        with open(p_im, 'rb') as fi:
-                            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(fi.read()).decode('utf-8')}})
+                        if p_im and os.path.exists(p_im):
+                            with PILImage.open(p_im) as im_orig:
+                                im_rgb = im_orig.convert('RGB')
+                                w_img, h_img = im_rgb.size
+                                left_names = im_rgb.crop((0, 0, int(w_img * 0.22), h_img))
+                                right_dates = im_rgb.crop((int(w_img * 0.48), 0, int(w_img * 0.80), h_img))
+                                stitched = PILImage.new('RGB', (left_names.width + right_dates.width, h_img))
+                                stitched.paste(left_names, (0, 0))
+                                stitched.paste(right_dates, (left_names.width, 0))
+
+                                buf_io = io.BytesIO()
+                                stitched.save(buf_io, format='JPEG', quality=92)
+                                b64_img = base64.b64encode(buf_io.getvalue()).decode('utf-8')
+                                parts.append({"inline_data": {"mime_type": "image/jpeg", "data": b64_img}})
 
                     raw_t = self._call_gemini_vision_api(api_key, parts, timeout_sec=90)
                     ai_list = json.loads(raw_t)
@@ -2937,7 +3041,7 @@ class DashboardScreen(Screen):
                         for stf in staff_master:
                             matched = None
                             for ai_r in ai_list:
-                                if (stf['ehrms'] and stf['ehrms'] == str(ai_r.get('ehrms', '')).strip()) or (stf['name'][:8] in str(ai_r.get('name', '')).upper()):
+                                if (stf['ehrms'] and stf['ehrms'] == str(ai_r.get('ehrms', '')).strip()) or (stf['name'][:7] in str(ai_r.get('name', '')).upper()):
                                     matched = ai_r
                                     break
                             merged.append({
@@ -2951,14 +3055,12 @@ class DashboardScreen(Screen):
                             })
                         _render_editable_preview(merged)
                         btn_scan.disabled = False
-                        st_lbl.text = 'Scan Complete! Please review/edit rows below & click SAVE & UPDATE LIVE.'
+                        st_lbl.text = 'Scan Complete! Verify Present / Absent / On Training below & click SAVE.'
 
                     Clock.schedule_once(_update_preview_ui, 0)
                 except Exception as ex:
                     err_s = str(ex)
                     Clock.schedule_once(lambda dt: [setattr(btn_scan, 'disabled', False), self.popup('Scan Error', err_s)], 0)
-                finally:
-                    self._cleanup_temp_scan_images(pages_cp)
 
             import threading
             threading.Thread(target=_bg_tch_ocr, daemon=True).start()
@@ -2968,15 +3070,22 @@ class DashboardScreen(Screen):
         def _save_verified_teacher_att(x):
             TCH_ATT_DB = 'Teacher_Daily_Attendance.xlsx'
             out_rows = []
-            p_cnt, a_cnt = 0, 0
+            p_cnt, a_cnt, t_cnt = 0, 0, 0
             for rec, sp_st, sp_lv, in_ref in editable_rows_widgets:
                 st_final = sp_st.text.strip()
-                lv_final = '---' if st_final == 'Present' else sp_lv.text.strip()
-                rf_final = '---' if st_final == 'Present' else (in_ref.text.strip() or '---')
                 if st_final == 'Present':
                     p_cnt += 1
+                    lv_final = '---'
+                    rf_final = '---'
+                elif st_final == 'On Training':
+                    t_cnt += 1
+                    lv_final = 'Training'
+                    rf_final = in_ref.text.strip() or 'On Training / Duty'
                 else:
                     a_cnt += 1
+                    lv_final = sp_lv.text.strip()
+                    rf_final = in_ref.text.strip() or '---'
+
                 out_rows.append({
                     'Date': today_str,
                     'EHRMS ID': rec['ehrms'],
@@ -2997,9 +3106,10 @@ class DashboardScreen(Screen):
                     kept = [dict(ro) for _, ro in df_old.iterrows() if str(ro.get('Date', '')).strip() != today_str]
                     pd.concat([pd.DataFrame(kept, columns=df_old.columns), df_new], ignore_index=True).to_excel(TCH_ATT_DB, index=False)
 
+            self._cleanup_temp_scan_images(self._tch_att_pages)
             pop.dismiss()
             self.show_welcome(force_reload=True)
-            self.popup('Teacher Attendance Saved!', f"Date: {today_str}\nTeachers Present: {p_cnt}\nTeachers Absent: {a_cnt}\nReport & Live Dashboard Updated!")
+            self.popup('Teacher Attendance Saved!', f"Date: {today_str}\nPresent: {p_cnt}  |  Absent: {a_cnt}  |  On Training: {t_cnt}\nLive Dashboard & PDF Report Updated!")
 
         btn_save_live.bind(on_press=_save_verified_teacher_att)
         pop.open()
@@ -3374,6 +3484,7 @@ class DashboardScreen(Screen):
 
         stats['staff_present'] = 0
         stats['staff_absent'] = 0
+        stats['staff_training'] = 0
         stats['teacher_rows'] = []
         if os.path.exists('Teacher_Daily_Attendance.xlsx'):
             try:
@@ -3384,13 +3495,15 @@ class DashboardScreen(Screen):
                     if str(rta.get('Date', '')).strip() == target_t_dt:
                         row_d = dict(rta)
                         stats['teacher_rows'].append(row_d)
-                        if str(row_d.get('Status', '')).strip().lower() == 'present':
+                        st_low = str(row_d.get('Status', '')).strip().lower()
+                        if st_low == 'present':
                             stats['staff_present'] += 1
+                        elif 'train' in st_low or 'duty' in st_low:
+                            stats['staff_training'] += 1
                         else:
                             stats['staff_absent'] += 1
             except Exception:
                 pass
-
         return stats
 
     def generate_inspection_summary_pdf(self):
