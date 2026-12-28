@@ -3106,10 +3106,10 @@ class DashboardScreen(Screen):
                     kept = [dict(ro) for _, ro in df_old.iterrows() if str(ro.get('Date', '')).strip() != today_str]
                     pd.concat([pd.DataFrame(kept, columns=df_old.columns), df_new], ignore_index=True).to_excel(TCH_ATT_DB, index=False)
 
+            self._cached_insp_stats = None
             self._cleanup_temp_scan_images(self._tch_att_pages)
             pop.dismiss()
             self.show_welcome(force_reload=True)
-            self.popup('Teacher Attendance Saved!', f"Date: {today_str}\nPresent: {p_cnt}  |  Absent: {a_cnt}  |  On Training: {t_cnt}\nLive Dashboard & PDF Report Updated!")
 
         btn_save_live.bind(on_press=_save_verified_teacher_att)
         pop.open()
@@ -3486,10 +3486,17 @@ class DashboardScreen(Screen):
         stats['staff_absent'] = 0
         stats['staff_training'] = 0
         stats['teacher_rows'] = []
-        if os.path.exists('Teacher_Daily_Attendance.xlsx'):
+
+        tch_db_candidates = [
+            os.path.join(DATA_DIR, 'Teacher_Daily_Attendance.xlsx'),
+            'Teacher_Daily_Attendance.xlsx'
+        ]
+        tch_db_path = next((p for p in tch_db_candidates if os.path.exists(p)), '')
+
+        if tch_db_path:
             try:
-                df_ta = pd.read_excel('Teacher_Daily_Attendance.xlsx', dtype=str)
-                all_dates = [str(d).strip() for d in df_ta['Date'].tolist() if str(d).strip() and str(d).strip().lower() != 'nan']
+                df_ta = pd.read_excel(tch_db_path, dtype=str)
+                all_dates = [str(d).strip() for d in df_ta.get('Date', []) if str(d).strip() and str(d).strip().lower() != 'nan']
                 target_t_dt = today_dt_str if today_dt_str in all_dates else (all_dates[-1] if all_dates else today_dt_str)
                 for _, rta in df_ta.iterrows():
                     if str(rta.get('Date', '')).strip() == target_t_dt:
@@ -3623,7 +3630,7 @@ class DashboardScreen(Screen):
                         Paragraph(str(tr.get('Leave Type', '---')), tdn),
                         Paragraph(str(tr.get('Reference Number', '---')), tdn)
                     ])
-                t_tch = Table(tch_hdr, colWidths=[65, 135, 95, 55, 65, 62, 82])
+                t_tch = Table(tch_hdr, colWidths=[60, 130, 95, 52, 72, 60, 90])
                 t_tch.setStyle(TableStyle([
                     ('GRID', (0, 0), (-1, -1), 0.8, colors.HexColor("#4A4A4A")),
                     ('BACKGROUND', (0, 0), (-1, 0), NAVY),
