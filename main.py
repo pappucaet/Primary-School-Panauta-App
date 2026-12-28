@@ -338,6 +338,199 @@ def open_passport_crop_popup(raw_img_path, final_save_path, on_cropped_callback)
     pop.open()
     Clock.schedule_once(_update_crop_overlay, 0.12)
 
+# ✂️ 📋 [SMART REGISTER SPLIT-COLUMN CROPPER]: बाएँ (क्रम/SR/नाम) + दाएँ (आज की तारीख कॉलम) को एक साथ जोड़ने वाला इंजन
+def open_register_split_crop_popup(raw_img_path, final_save_path, mode_type="student", on_done_callback=None):
+    from kivy.uix.popup import Popup
+    from kivy.uix.boxlayout import BoxLayout
+    from kivy.uix.floatlayout import FloatLayout
+    from kivy.uix.image import Image
+    from kivy.uix.button import Button
+    from kivy.uix.label import Label
+    from kivy.graphics import Color, Line, Rectangle
+
+    if not raw_img_path or not os.path.exists(raw_img_path):
+        return
+
+    is_mob = (kivy_platform != 'win')
+    root = BoxLayout(orientation='vertical', padding=dp(8), spacing=dp(6))
+
+    guide_txt = (
+        "Drag GREEN box on [Sr/Name] & YELLOW box on [Today's Date Column]:"
+        if mode_type == "student"
+        else "Drag GREEN box on [Teacher Name] & YELLOW box on [Today's Date Column]:"
+    )
+    lbl_top = Label(
+        text=guide_txt,
+        size_hint_y=None,
+        height=dp(32),
+        font_size=sp(11.5) if is_mob else 12.5,
+        bold=True,
+        color=(1, 1, 0.7, 1),
+        halign='center'
+    )
+    lbl_top.bind(size=lbl_top.setter('text_size'))
+    root.add_widget(lbl_top)
+
+    stage = FloatLayout(size_hint=(1, 1))
+    with stage.canvas.before:
+        Color(0.06, 0.06, 0.06, 1)
+        stage.bg_r = Rectangle(size=stage.size, pos=stage.pos)
+    stage.bind(size=lambda ins, val: setattr(stage.bg_r, 'size', ins.size),
+               pos=lambda ins, val: setattr(stage.bg_r, 'pos', ins.pos))
+
+    img_w = Image(source=raw_img_path, allow_stretch=True, keep_ratio=True, nocache=True,
+                  size_hint=(1, 1), pos_hint={'center_x': 0.5, 'center_y': 0.5})
+    img_w.reload()
+    stage.add_widget(img_w)
+
+    # दोनों बॉक्स के डिफ़ॉल्ट अनुपात (0.0 से 1.0)
+    state = {
+        'l_x1': 0.02, 'l_x2': 0.34 if mode_type == "student" else 0.23,
+        'r_x1': 0.62, 'r_x2': 0.74,
+        'y1': 0.05, 'y2': 0.96,
+        'active_handle': None, 'last_x': 0, 'last_y': 0
+    }
+
+    with stage.canvas.after:
+        Color(0.1, 0.95, 0.35, 1)  # बायाँ बॉक्स (हरा - नाम / SR)
+        left_rect = Line(rectangle=(0, 0, 50, 100), width=2.2)
+        Color(1.0, 0.85, 0.0, 1)   # दायाँ बॉक्स (पीला - आज की तारीख कॉलम)
+        right_rect = Line(rectangle=(100, 0, 30, 100), width=2.2)
+
+    def _img_rect():
+        iw, ih = img_w.norm_image_size
+        if iw <= 0 or ih <= 0:
+            iw, ih = stage.width, stage.height
+        return stage.center_x - iw / 2.0, stage.center_y - ih / 2.0, iw, ih
+
+    def _redraw_boxes(*args):
+        ix, iy, iw, ih = _img_rect()
+        by = iy + ih * state['y1']
+        bh = ih * (state['y2'] - state['y1'])
+
+        lx = ix + iw * state['l_x1']
+        lw = max(dp(18), iw * (state['l_x2'] - state['l_x1']))
+        left_rect.rectangle = (lx, by, lw, bh)
+
+        rx = ix + iw * state['r_x1']
+        rw = max(dp(14), iw * (state['r_x2'] - state['r_x1']))
+        right_rect.rectangle = (rx, by, rw, bh)
+
+    def _on_down(ins, touch):
+        if not stage.collide_point(*touch.pos):
+            return False
+        ix, iy, iw, ih = _img_rect()
+        nx = (touch.x - ix) / max(iw, 1)
+        state['last_x'], state['last_y'] = touch.pos
+
+        # जिस बॉक्स या किनारे के सबसे पास टच हो, उसे चुनें
+        if abs(nx - state['r_x1']) < 0.04:
+            state['active_handle'] = 'r_left'
+        elif abs(nx - state['r_x2']) < 0.04:
+            state['active_handle'] = 'r_right'
+        elif state['r_x1'] <= nx <= state['r_x2']:
+            state['active_handle'] = 'r_move'
+        elif abs(nx - state['l_x2']) < 0.04:
+            state['active_handle'] = 'l_right'
+        elif state['l_x1'] <= nx <= state['l_x2']:
+            state['active_handle'] = 'l_move'
+        else:
+            state['active_handle'] = 'r_move'
+        return True
+
+    def _on_move(ins, touch):
+        if not state['active_handle']:
+            return False
+        ix, iy, iw, ih = _img_rect()
+        dx = (touch.x - state['last_x']) / max(iw, 1)
+        state['last_x'] = touch.x
+        h = state['active_handle']
+
+        if h == 'l_move':
+            w = state['l_x2'] - state['l_x1']
+            nx1 = max(0.0, min(0.55 - w, state['l_x1'] + dx))
+            state['l_x1'], state['l_x2'] = nx1, nx1 + w
+        elif h == 'l_right':
+            state['l_x2'] = max(state['l_x1'] + 0.08, min(0.60, state['l_x2'] + dx))
+        elif h == 'r_move':
+            w = state['r_x2'] - state['r_x1']
+            nx1 = max(0.20, min(1.0 - w, state['r_x1'] + dx))
+            state['r_x1'], state['r_x2'] = nx1, nx1 + w
+        elif h == 'r_left':
+            state['r_x1'] = max(0.20, min(state['r_x2'] - 0.03, state['r_x1'] + dx))
+        elif h == 'r_right':
+            state['r_x2'] = max(state['r_x1'] + 0.03, min(1.0, state['r_x2'] + dx))
+
+        _redraw_boxes()
+        return True
+
+    def _on_up(ins, touch):
+        state['active_handle'] = None
+        return False
+
+    stage.bind(size=_redraw_boxes, pos=_redraw_boxes)
+    stage.bind(on_touch_down=_on_down, on_touch_move=_on_move, on_touch_up=_on_up)
+    root.add_widget(stage)
+
+    btn_row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(10))
+    btn_ok = Button(text='CROP & ADD PAGE', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12.5))
+    btn_skip = Button(text='USE FULL PAGE', background_normal='', background_color=(0.25, 0.35, 0.45, 1), bold=True, font_size=sp(12))
+    btn_row.add_widget(btn_ok)
+    btn_row.add_widget(btn_skip)
+    root.add_widget(btn_row)
+
+    pop = Popup(
+        title='Smart Register Column Cropper (Name + Date)',
+        content=root,
+        size_hint=(0.96, 0.88) if is_mob else (0.65, 0.85),
+        auto_dismiss=False,
+        background='',
+        background_color=(0.12, 0.12, 0.12, 0.98)
+    )
+
+    def _do_stitch_crop(ins):
+        try:
+            from PIL import Image as PILImage
+            os.makedirs(os.path.dirname(os.path.abspath(final_save_path)), exist_ok=True)
+            with PILImage.open(raw_img_path) as im:
+                rgb = im.convert('RGB')
+                ow, oh = rgb.size
+                y_top = int((1.0 - state['y2']) * oh)
+                y_bot = int((1.0 - state['y1']) * oh)
+
+                left_part = rgb.crop((int(state['l_x1'] * ow), y_top, int(state['l_x2'] * ow), y_bot))
+                right_part = rgb.crop((int(state['r_x1'] * ow), y_top, int(state['r_x2'] * ow), y_bot))
+
+                gap = 12
+                stitched = PILImage.new('RGB', (left_part.width + right_part.width + gap, left_part.height), (255, 255, 255))
+                stitched.paste(left_part, (0, 0))
+                stitched.paste(right_part, (left_part.width + gap, 0))
+                stitched.save(final_save_path, format='JPEG', quality=94)
+
+            if os.path.exists(raw_img_path) and os.path.abspath(raw_img_path) != os.path.abspath(final_save_path):
+                try:
+                    os.remove(raw_img_path)
+                except Exception:
+                    pass
+            pop.dismiss()
+            if on_done_callback:
+                on_done_callback([final_save_path])
+        except Exception as e:
+            print("Split Crop Error:", str(e))
+            pop.dismiss()
+            if on_done_callback:
+                on_done_callback([raw_img_path])
+
+    def _use_full(ins):
+        pop.dismiss()
+        if on_done_callback:
+            on_done_callback([raw_img_path])
+
+    btn_ok.bind(on_press=_do_stitch_crop)
+    btn_skip.bind(on_press=_use_full)
+    pop.open()
+    Clock.schedule_once(_redraw_boxes, 0.15)
+
 def capture_mobile_camera_safe(save_path, on_success_callback, popup_func):
     try:
         from android.permissions import request_permissions, check_permission, Permission
@@ -2573,7 +2766,7 @@ class DashboardScreen(Screen):
                                         fos = FileOutputStream(tmp_p)
                                         ext_b.get("data").compress(CompressFormat.JPEG, 92, fos)
                                         fos.close()
-                                        Clock.schedule_once(lambda dt: _add_pgs([tmp_p]), 0.1)
+                                        Clock.schedule_once(lambda dt: open_register_split_crop_popup(tmp_p, tmp_p + "_crop.jpg", "student", _add_pgs), 0.1)
                                         return
                                     d_uri = intent.getData()
                                     if d_uri is not None:
@@ -2587,7 +2780,7 @@ class DashboardScreen(Screen):
                                                     break
                                                 fo.write(bytes(buf[:n]))
                                         inp.close()
-                                        Clock.schedule_once(lambda dt: _add_pgs([tmp_p]), 0.1)
+                                        Clock.schedule_once(lambda dt: open_register_split_crop_popup(tmp_p, tmp_p + "_crop.jpg", "student", _add_pgs), 0.1)
                                 except Exception:
                                     pass
 
@@ -2963,7 +3156,7 @@ class DashboardScreen(Screen):
                                         fos = FileOutputStream(tmp_p)
                                         ext_b.get("data").compress(CompressFormat.JPEG, 92, fos)
                                         fos.close()
-                                        Clock.schedule_once(lambda dt: _add_tch_pgs([tmp_p]), 0.1)
+                                        Clock.schedule_once(lambda dt: open_register_split_crop_popup(tmp_p, tmp_p + "_crop.jpg", "teacher", _add_tch_pgs), 0.1)
                                         return
                                     d_uri = intent.getData()
                                     if d_uri is not None:
@@ -2977,7 +3170,7 @@ class DashboardScreen(Screen):
                                                     break
                                                 fo.write(bytes(buf[:n]))
                                         inp.close()
-                                        Clock.schedule_once(lambda dt: _add_tch_pgs([tmp_p]), 0.1)
+                                        Clock.schedule_once(lambda dt: open_register_split_crop_popup(tmp_p, tmp_p + "_crop.jpg", "teacher", _add_tch_pgs), 0.1)
                                 except Exception:
                                     pass
 
@@ -3006,13 +3199,13 @@ class DashboardScreen(Screen):
 
                     parts = []
                     prompt_t = (
-                        f"This stitched image shows Teacher Names (left) aligned horizontally with Date Columns 19 to 31 (right) for today {today_str} (day {day_num}). "
-                        f"Match the teacher rows from top to bottom with this staff list: {json.dumps(staff_master)}. "
-                        f"Step 1: Look at date column '{day_num}'. If column '{day_num}' is blank (like Sunday), pick the RIGHTMOST filled date column that has entries (such as column '26'). "
-                        "Step 2: Read EACH teacher's block (4 sub-rows: आने का समय, हस्ताक्षर, जाने का समय, हस्ताक्षर) in that target date column and classify into ONE of 3 statuses: "
-                        " 1. 'Present': Arrival/departure time (e.g., 8:50, 3:00) AND teacher's signature are written. "
-                        " 2. 'On Training': No signature/time, instead training or official duty text is written (e.g., 'Training', 'Training at BRC', 'BRC', 'Duty'). Set leave_type='Training' and ref_no=exact text written (e.g., 'Training at BRC'). "
-                        " 3. 'Absent': Leave type (CL, ML, CCL, EL) and/or Leave Reference Number (e.g., 'CL - 48212372') is written. "
+                        f"This stitched image shows 4 Teacher Name blocks on the LEFT (Row 1 to Row 4) aligned horizontally with Date Columns 19 to 31 on the RIGHT (today is {today_str}, day {day_num}). "
+                        f"Staff list from top to bottom: {json.dumps(staff_master)}. "
+                        f"Step 1: Look at date column '{day_num}'. If column '{day_num}' is blank/Sunday, pick the RIGHTMOST filled date column that has entries (for example column '26'). "
+                        "Step 2: Look carefully at EACH teacher's own horizontal 4-subrow band (आने का समय, हस्ताक्षर, जाने का समय, हस्ताक्षर) inside that target date column ONLY (do NOT mix text from the teacher above or below): "
+                        " - 'Present': The teacher's own band contains a signature (in Hindi like 'अर्चना' or English like 'Govind Singh') and/or arrival/departure time (like 8:50, 3:00). "
+                        " - 'On Training': The teacher's own band contains training/duty words like 'Training', 'Training at BRC', 'BRC', or 'Duty' (set leave_type='Training', ref_no=exact text). "
+                        " - 'Absent': ONLY when the teacher's own band explicitly has leave letters ('CL', 'ML', 'CCL', 'EL') or a Leave Reference Number written inside it (do NOT mark Present teachers Absent just because the row above/below has CL). "
                         "Return ONLY JSON array: [{\"ehrms\": \"62456\", \"name\": \"DHARMENDRA KUMAR\", \"status\": \"Absent\", \"leave_type\": \"CL\", \"ref_no\": \"48212372\"}]"
                     )
                     parts.append({"text": prompt_t})
@@ -3022,14 +3215,15 @@ class DashboardScreen(Screen):
                             with PILImage.open(p_im) as im_orig:
                                 im_rgb = im_orig.convert('RGB')
                                 w_img, h_img = im_rgb.size
-                                left_names = im_rgb.crop((0, 0, int(w_img * 0.22), h_img))
-                                right_dates = im_rgb.crop((int(w_img * 0.48), 0, int(w_img * 0.80), h_img))
+                                # बाएँ पेज का शिक्षक नाम भाग (0% से 21%) और दाएँ पेज के केवल तारीख कॉलम 19-31 (50% से 74%) को जोड़ें
+                                left_names = im_rgb.crop((0, 0, int(w_img * 0.21), h_img))
+                                right_dates = im_rgb.crop((int(w_img * 0.50), 0, int(w_img * 0.74), h_img))
                                 stitched = PILImage.new('RGB', (left_names.width + right_dates.width, h_img))
                                 stitched.paste(left_names, (0, 0))
                                 stitched.paste(right_dates, (left_names.width, 0))
 
                                 buf_io = io.BytesIO()
-                                stitched.save(buf_io, format='JPEG', quality=92)
+                                stitched.save(buf_io, format='JPEG', quality=94)
                                 b64_img = base64.b64encode(buf_io.getvalue()).decode('utf-8')
                                 parts.append({"inline_data": {"mime_type": "image/jpeg", "data": b64_img}})
 
@@ -3496,7 +3690,11 @@ class DashboardScreen(Screen):
         if tch_db_path:
             try:
                 df_ta = pd.read_excel(tch_db_path, dtype=str)
-                all_dates = [str(d).strip() for d in df_ta.get('Date', []) if str(d).strip() and str(d).strip().lower() != 'nan']
+                all_dates = [
+                    str(r_d.get('Date', '')).strip()
+                    for _, r_d in df_ta.iterrows()
+                    if str(r_d.get('Date', '')).strip() and str(r_d.get('Date', '')).strip().lower() not in ['nan', 'none']
+                ]
                 target_t_dt = today_dt_str if today_dt_str in all_dates else (all_dates[-1] if all_dates else today_dt_str)
                 for _, rta in df_ta.iterrows():
                     if str(rta.get('Date', '')).strip() == target_t_dt:
@@ -3511,7 +3709,6 @@ class DashboardScreen(Screen):
                             stats['staff_absent'] += 1
             except Exception as te:
                 print("Teacher Live Read Error:", str(te))
-
         return stats
 
     def generate_inspection_summary_pdf(self):
@@ -3606,11 +3803,10 @@ class DashboardScreen(Screen):
                 ('BOTTOMPADDING', (0, 0), (-1, -1), 6)
             ]))
             story.append(t_comp)
-            story.append(Spacer(1, 45))
+            story.append(Spacer(1, 14))
             
             # 3. Teacher Daily Attendance & Leave Reference Table
             if st.get('teacher_rows'):
-                story.append(Spacer(1, 14))
                 tch_hdr = [[
                     Paragraph("<b>EHRMS ID</b>", th),
                     Paragraph("<b>TEACHER NAME</b>", th),
@@ -3639,7 +3835,7 @@ class DashboardScreen(Screen):
                     ('BOTTOMPADDING', (0, 0), (-1, -1), 5)
                 ]))
                 story.append(t_tch)
-
+            story.append(Spacer(1, 35))
             t_sig = Table(
                 [
                     [Paragraph("________________________", tdb), Paragraph("________________________", tdb)],
@@ -15091,7 +15287,7 @@ class DashboardScreen(Screen):
             if 'drive.google' in u and '/d/' in u:
                 try:
                     fid = u.split('/d/')[1].split('/')[0]
-                    return "https://drive.usercontent" + f"about:sanitized{fid}&export=download&confirm=t"
+                    return f"https://google.com{fid}&export=download&confirm=t"
                 except Exception:
                     pass
             return u
