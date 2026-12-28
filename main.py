@@ -2655,7 +2655,7 @@ class DashboardScreen(Screen):
                             w_img, h_img = im_rgb.size
                             if w_img > 1800:
                                 new_h = int((1800.0 / w_img) * h_img)
-                                im_rgb = im_rgb.resize((1800, new_h), PILImage.Resampling.LANCZOS)
+                                im_rgb = im_rgb.resize((1800, new_h), getattr(PILImage, 'Resampling', PILImage).LANCZOS)
                             buf_io = io.BytesIO()
                             im_rgb.save(buf_io, format='JPEG', quality=90)
                             b64_img = base64.b64encode(buf_io.getvalue()).decode('utf-8')
@@ -3502,8 +3502,9 @@ class DashboardScreen(Screen):
                             stats['staff_training'] += 1
                         else:
                             stats['staff_absent'] += 1
-            except Exception:
-                pass
+            except Exception as te:
+                print("Teacher Live Read Error:", str(te))
+
         return stats
 
     def generate_inspection_summary_pdf(self):
