@@ -1110,7 +1110,6 @@ def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=Tr
         from jnius import autoclass
         JString = autoclass('java.lang.String')
         Paint = autoclass('android.graphics.Paint')
-        Typeface = autoclass('android.graphics.Typeface')
         Bitmap = autoclass('android.graphics.Bitmap')
         BitmapConfig = autoclass('android.graphics.Bitmap$Config')
         Canvas = autoclass('android.graphics.Canvas')
@@ -1119,10 +1118,11 @@ def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=Tr
         CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
 
         j_txt = JString(str(txt_s))
-        paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint = Paint()
+        paint.setAntiAlias(True)
+        paint.setFakeBoldText(bool(is_bold))
         paint.setTextSize(float(font_px * 1.4))
         paint.setColor(ColorAnd.argb(255, int(r_c), int(g_c), int(b_c)))
-        paint.setTypeface(Typeface.DEFAULT_BOLD if is_bold else Typeface.DEFAULT)
 
         w_px = max(int(paint.measureText(j_txt)) + 16, 20)
         fm = paint.getFontMetrics()
@@ -7676,7 +7676,70 @@ class DashboardScreen(Screen):
                     self._scanned_marks_pages.append(p)
             st_lbl.text = f'Pages Added: {len(self._scanned_marks_pages)}'
 
-        btn_cam.bind(on_press=lambda x: select_multiple_images_cross_platform("Select Marks Register Pages", _add_mk_pgs))
+        def _capture_marks_cam_page(x):
+            import random
+            tmp_mk = os.path.join(DATA_DIR, f'marks_scan_{len(self._scanned_marks_pages)+1}_{random.randint(100,999)}.jpg')
+            if kivy_platform == 'win':
+                try:
+                    import cv2
+                    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+                    ret, frame = cap.read()
+                    cap.release()
+                    if ret:
+                        cv2.imwrite(tmp_mk, frame)
+                        _add_mk_pgs([tmp_mk])
+                    else:
+                        select_multiple_images_cross_platform("Select Marks Register Pages", _add_mk_pgs)
+                except Exception:
+                    select_multiple_images_cross_platform("Select Marks Register Pages", _add_mk_pgs)
+            else:
+                try:
+                    from jnius import autoclass
+                    from android import activity
+                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                    Intent = autoclass('android.content.Intent')
+                    MediaStore = autoclass('android.provider.MediaStore')
+                    FileOutputStream = autoclass('java.io.FileOutputStream')
+                    CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+
+                    def _on_mk_cam_res(req_c, res_c, intent):
+                        if req_c == 9019:
+                            try:
+                                activity.unbind(on_activity_result=_on_mk_cam_res)
+                            except Exception:
+                                pass
+                            if res_c == -1 and intent is not None:
+                                try:
+                                    ext_b = intent.getExtras()
+                                    if ext_b is not None and ext_b.get("data") is not None:
+                                        fos = FileOutputStream(tmp_mk)
+                                        ext_b.get("data").compress(CompressFormat.JPEG, 92, fos)
+                                        fos.close()
+                                        Clock.schedule_once(lambda dt: _add_mk_pgs([tmp_mk]), 0.1)
+                                        return
+                                    d_uri = intent.getData()
+                                    if d_uri is not None:
+                                        res_obj = PythonActivity.mActivity.getContentResolver()
+                                        inp = res_obj.openInputStream(d_uri)
+                                        with open(tmp_mk, "wb") as fo:
+                                            buf = bytearray(8192)
+                                            while True:
+                                                n = inp.read(buf)
+                                                if n <= 0:
+                                                    break
+                                                fo.write(bytes(buf[:n]))
+                                        inp.close()
+                                        Clock.schedule_once(lambda dt: _add_mk_pgs([tmp_mk]), 0.1)
+                                except Exception as cam_e:
+                                    print("Marks Cam Save Error:", str(cam_e))
+
+                    activity.bind(on_activity_result=_on_mk_cam_res)
+                    PythonActivity.mActivity.startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), 9019)
+                except Exception as err:
+                    self.popup('Camera Error', str(err))
+
+        btn_cam.bind(on_press=_capture_marks_cam_page)
+
         btn_gal.bind(on_press=lambda x: select_multiple_images_cross_platform("Select Marks Register Pages", _add_mk_pgs))
 
         def _scan_marks_now(x):
@@ -8388,7 +8451,70 @@ class DashboardScreen(Screen):
                     self._scanned_mdm_pages.append(p)
             st_lbl.text = f'Pages Added: {len(self._scanned_mdm_pages)}'
 
-        btn_cam.bind(on_press=lambda x: select_multiple_images_cross_platform("Select MDM Register Pages", _add_mdm_pgs))
+        def _capture_mdm_cam_page(x):
+            import random
+            tmp_mdm = os.path.join(DATA_DIR, f'mdm_scan_{len(self._scanned_mdm_pages)+1}_{random.randint(100,999)}.jpg')
+            if kivy_platform == 'win':
+                try:
+                    import cv2
+                    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+                    ret, frame = cap.read()
+                    cap.release()
+                    if ret:
+                        cv2.imwrite(tmp_mdm, frame)
+                        _add_mdm_pgs([tmp_mdm])
+                    else:
+                        select_multiple_images_cross_platform("Select MDM Register Pages", _add_mdm_pgs)
+                except Exception:
+                    select_multiple_images_cross_platform("Select MDM Register Pages", _add_mdm_pgs)
+            else:
+                try:
+                    from jnius import autoclass
+                    from android import activity
+                    PythonActivity = autoclass('org.kivy.android.PythonActivity')
+                    Intent = autoclass('android.content.Intent')
+                    MediaStore = autoclass('android.provider.MediaStore')
+                    FileOutputStream = autoclass('java.io.FileOutputStream')
+                    CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+
+                    def _on_mdm_cam_res(req_c, res_c, intent):
+                        if req_c == 9018:
+                            try:
+                                activity.unbind(on_activity_result=_on_mdm_cam_res)
+                            except Exception:
+                                pass
+                            if res_c == -1 and intent is not None:
+                                try:
+                                    ext_b = intent.getExtras()
+                                    if ext_b is not None and ext_b.get("data") is not None:
+                                        fos = FileOutputStream(tmp_mdm)
+                                        ext_b.get("data").compress(CompressFormat.JPEG, 92, fos)
+                                        fos.close()
+                                        Clock.schedule_once(lambda dt: _add_mdm_pgs([tmp_mdm]), 0.1)
+                                        return
+                                    d_uri = intent.getData()
+                                    if d_uri is not None:
+                                        res_obj = PythonActivity.mActivity.getContentResolver()
+                                        inp = res_obj.openInputStream(d_uri)
+                                        with open(tmp_mdm, "wb") as fo:
+                                            buf = bytearray(8192)
+                                            while True:
+                                                n = inp.read(buf)
+                                                if n <= 0:
+                                                    break
+                                                fo.write(bytes(buf[:n]))
+                                        inp.close()
+                                        Clock.schedule_once(lambda dt: _add_mdm_pgs([tmp_mdm]), 0.1)
+                                except Exception as cam_e:
+                                    print("MDM Cam Save Error:", str(cam_e))
+
+                    activity.bind(on_activity_result=_on_mdm_cam_res)
+                    PythonActivity.mActivity.startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), 9018)
+                except Exception as err:
+                    self.popup('Camera Error', str(err))
+
+        btn_cam.bind(on_press=_capture_mdm_cam_page)
+
         btn_gal.bind(on_press=lambda x: select_multiple_images_cross_platform("Select MDM Register Pages", _add_mdm_pgs))
 
         def _scan_mdm_now(x):
@@ -14992,11 +15118,10 @@ class DashboardScreen(Screen):
                     h_pt = im.height * 0.34
                 
                 else:
-                    # 📱 Android के असली HarfBuzz/Canvas इंजन से 100% सटीक देवनागरी रेंडरिंग
+                    # 📱 Android JNI-Safe HarfBuzz/Canvas Hindi Renderer (बिना Static Field Reflection के)
                     from jnius import autoclass
                     JString = autoclass('java.lang.String')
                     Paint = autoclass('android.graphics.Paint')
-                    Typeface = autoclass('android.graphics.Typeface')
                     Bitmap = autoclass('android.graphics.Bitmap')
                     BitmapConfig = autoclass('android.graphics.Bitmap$Config')
                     Canvas = autoclass('android.graphics.Canvas')
@@ -15005,17 +15130,18 @@ class DashboardScreen(Screen):
                     CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
 
                     j_txt = JString(str(txt_s))
-                    paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    paint = Paint()
+                    paint.setAntiAlias(True)
+                    paint.setFakeBoldText(bool(is_bold))
                     paint.setTextSize(float(font_px * 1.4))
                     paint.setColor(ColorAnd.argb(255, int(r_c), int(g_c), int(b_c)))
-                    paint.setTypeface(Typeface.DEFAULT_BOLD if is_bold else Typeface.DEFAULT)
 
                     w_px = max(int(paint.measureText(j_txt)) + 16, 20)
                     fm = paint.getFontMetrics()
                     h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
                     bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.ARGB_8888)
-                    bmp.eraseColor(0)  # पारदर्शी बैकग्राउंड
+                    bmp.eraseColor(0)
                     cvs = Canvas(bmp)
                     cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
 
