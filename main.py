@@ -15104,16 +15104,14 @@ class DashboardScreen(Screen):
                     h_pt = im.height * 0.34
                 
                 else:
-                    # 📱 Android 100% JNI-Safe Hindi Renderer (No Color/FileOutputStream Crash)
-                    import ctypes
                     from kivy.core.text import Label as CoreLabel
-        cl = CoreLabel(text=str(txt_s), font_size=font_px, bold=is_bold, color=color_rgba)
-        cl.refresh()
-        tex = cl.texture
-        tex.save(tmp_png, flipped=False)
-        aspect = tex.width / float(max(tex.height, 1))
-        h_pt = font_px * 0.44
-        w_pt = h_pt * aspect
+                    cl = CoreLabel(text=str(txt_s), font_size=font_px, bold=is_bold, color=color_rgba)
+                    cl.refresh()
+                    tex = cl.texture
+                    tex.save(tmp_png, flipped=False)
+                    aspect = tex.width / float(max(tex.height, 1))
+                    h_pt = font_px * 0.44
+                    w_pt = h_pt * aspect
 
                 if w_pt > max_w_pt:
                     scale_f = max_w_pt / w_pt
