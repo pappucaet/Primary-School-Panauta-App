@@ -6,10 +6,16 @@ import shutil
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 from kivy.utils import platform as kivy_platform
+if kivy_platform == 'win':
+    try:
+        import PIL
+        os.environ.setdefault('KIVY_TEXT', 'pil')
+    except Exception:
+        pass
+
 from kivy.core.window import Window
 from kivy.metrics import dp, sp
 from kivy.clock import Clock
-
 if kivy_platform == 'win':
     try:
         import ctypes
@@ -1008,7 +1014,137 @@ if _pdf_hindi_path:
         )
     except Exception as _kv_err:
         print("Kivy UI Hindi Font Error:", str(_kv_err))
+# 🇮🇳 [GLOBAL DEVANAGARI PDF RENDERER]: Windows और Android दोनों पर 100% सटीक हिंदी संयुक्त अक्षर
+def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=True, align_mode='CENTER', max_w_pt=540, cleanup_list=None):
+    import tempfile
+    from reportlab.platypus import Image as RLImage
+    tmp_png = tempfile.NamedTemporaryFile(delete=False, suffix='.png').name
+    if isinstance(cleanup_list, list):
+        cleanup_list.append(tmp_png)
 
+    txt_s = str(hindi_text)
+    r_c = int(color_rgba[0] * 255)
+    g_c = int(color_rgba[1] * 255)
+    b_c = int(color_rgba[2] * 255)
+
+    if kivy_platform == 'win':
+        import ctypes
+        from ctypes import wintypes
+        from PIL import Image as PILImage
+
+        gdi32 = ctypes.windll.gdi32
+        user32 = ctypes.windll.user32
+        hdc_screen = user32.GetDC(0)
+        hdc = gdi32.CreateCompatibleDC(hdc_screen)
+
+        hfont = gdi32.CreateFontW(
+            -int(font_px * 1.35), 0, 0, 0,
+            700 if is_bold else 400,
+            0, 0, 0, 1, 0, 0, 5, 0, "Nirmala UI"
+        )
+        old_font = gdi32.SelectObject(hdc, hfont)
+
+        rect = wintypes.RECT(0, 0, 2400, 300)
+        user32.DrawTextW(hdc, txt_s, len(txt_s), ctypes.byref(rect), 0x00000400 | 0x00000020)
+        w_px = max(rect.right + 12, 20)
+        h_px = max(rect.bottom + 8, 20)
+
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [
+                ('biSize', wintypes.DWORD), ('biWidth', wintypes.LONG), ('biHeight', wintypes.LONG),
+                ('biPlanes', wintypes.WORD), ('biBitCount', wintypes.WORD), ('biCompression', wintypes.DWORD),
+                ('biSizeImage', wintypes.DWORD), ('biXPelsPerMeter', wintypes.LONG), ('biYPelsPerMeter', wintypes.LONG),
+                ('biClrUsed', wintypes.DWORD), ('biClrImportant', wintypes.DWORD)
+            ]
+
+        bmi = BITMAPINFOHEADER()
+        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.biWidth = w_px
+        bmi.biHeight = -h_px
+        bmi.biPlanes = 1
+        bmi.biBitCount = 32
+
+        bits = ctypes.c_void_p()
+        hbmp = gdi32.CreateDIBSection(hdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+        old_bmp = gdi32.SelectObject(hdc, hbmp)
+
+        is_white_txt = (r_c > 200 and g_c > 200 and b_c > 200)
+        bg_brush = gdi32.CreateSolidBrush(0x000000 if is_white_txt else 0xFFFFFF)
+        fill_r = wintypes.RECT(0, 0, w_px, h_px)
+        user32.FillRect(hdc, ctypes.byref(fill_r), bg_brush)
+        gdi32.DeleteObject(bg_brush)
+
+        gdi32.SetBkMode(hdc, 1)
+        gdi32.SetTextColor(hdc, (b_c << 16) | (g_c << 8) | r_c)
+        draw_r = wintypes.RECT(4, 2, w_px - 4, h_px - 2)
+        user32.DrawTextW(hdc, txt_s, len(txt_s), ctypes.byref(draw_r), 0x00000020)
+
+        raw_buf = ctypes.string_at(bits, w_px * h_px * 4)
+        im = PILImage.frombuffer('RGBA', (w_px, h_px), raw_buf, 'raw', 'BGRA', 0, 1).copy()
+        px = im.load()
+        for y_i in range(h_px):
+            for x_i in range(w_px):
+                pr, pg, pb, _ = px[x_i, y_i]
+                if is_white_txt:
+                    alpha = max(pr, pg, pb)
+                    px[x_i, y_i] = (255, 255, 255, alpha)
+                else:
+                    alpha = 255 - min(pr, pg, pb)
+                    px[x_i, y_i] = (r_c, g_c, b_c, alpha)
+
+        bbox = im.getbbox()
+        if bbox:
+            im = im.crop(bbox)
+        im.save(tmp_png, 'PNG')
+
+        gdi32.SelectObject(hdc, old_bmp)
+        gdi32.DeleteObject(hbmp)
+        gdi32.SelectObject(hdc, old_font)
+        gdi32.DeleteObject(hfont)
+        gdi32.DeleteDC(hdc)
+        user32.ReleaseDC(0, hdc_screen)
+
+        w_pt = im.width * 0.34
+        h_pt = im.height * 0.34
+    else:
+        from jnius import autoclass
+        Paint = autoclass('android.graphics.Paint')
+        Typeface = autoclass('android.graphics.Typeface')
+        Bitmap = autoclass('android.graphics.Bitmap')
+        BitmapConfig = autoclass('android.graphics.Bitmap$Config')
+        Canvas = autoclass('android.graphics.Canvas')
+        ColorAnd = autoclass('android.graphics.Color')
+        FileOutputStream = autoclass('java.io.FileOutputStream')
+        CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+
+        paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.setTextSize(float(font_px * 1.4))
+        paint.setColor(ColorAnd.argb(255, r_c, g_c, b_c))
+        paint.setTypeface(Typeface.DEFAULT_BOLD if is_bold else Typeface.DEFAULT)
+
+        w_px = max(int(paint.measureText(txt_s)) + 16, 20)
+        fm = paint.getFontMetrics()
+        h_px = max(int(fm.descent - fm.ascent) + 12, 20)
+
+        bmp = Bitmap.createBitmap(w_px, h_px, BitmapConfig.ARGB_8888)
+        bmp.eraseColor(0)
+        cvs = Canvas(bmp)
+        cvs.drawText(txt_s, 8.0, float(-fm.ascent + 4), paint)
+
+        fos = FileOutputStream(tmp_png)
+        bmp.compress(CompressFormat.PNG, 100, fos)
+        fos.close()
+
+        w_pt = w_px * 0.34
+        h_pt = h_px * 0.34
+
+    if w_pt > max_w_pt:
+        scale_f = max_w_pt / w_pt
+        w_pt = max_w_pt
+        h_pt = h_pt * scale_f
+    img = RLImage(tmp_png, width=w_pt, height=h_pt)
+    img.hAlign = align_mode
+    return img
 # =========================================================================
 from datetime import datetime
 from kivy.app import App
@@ -14774,14 +14910,12 @@ class DashboardScreen(Screen):
                 b_c = int(color_rgba[2] * 255)
 
                 if kivy_platform == 'win':
-                    # Windows के असली Uniscribe / GDI इंजन से 100% सटीक देवनागरी रेंडरिंग
                     import ctypes
                     from ctypes import wintypes
                     from PIL import Image as PILImage
 
                     gdi32 = ctypes.windll.gdi32
                     user32 = ctypes.windll.user32
-
                     hdc_screen = user32.GetDC(0)
                     hdc = gdi32.CreateCompatibleDC(hdc_screen)
 
@@ -14793,7 +14927,7 @@ class DashboardScreen(Screen):
                     old_font = gdi32.SelectObject(hdc, hfont)
 
                     rect = wintypes.RECT(0, 0, 2400, 300)
-                    user32.DrawTextW(hdc, txt_s, len(txt_s), ctypes.byref(rect), 0x00000400 | 0x00000020)  # DT_CALCRECT | DT_SINGLELINE
+                    user32.DrawTextW(hdc, txt_s, len(txt_s), ctypes.byref(rect), 0x00000400 | 0x00000020)
                     w_px = max(rect.right + 12, 20)
                     h_px = max(rect.bottom + 8, 20)
 
@@ -14816,14 +14950,13 @@ class DashboardScreen(Screen):
                     hbmp = gdi32.CreateDIBSection(hdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
                     old_bmp = gdi32.SelectObject(hdc, hbmp)
 
-                    # सफेद या गहरे बैकग्राउंड पर रेंडर करके पारदर्शी (Alpha) बनाना
                     is_white_txt = (r_c > 200 and g_c > 200 and b_c > 200)
                     bg_brush = gdi32.CreateSolidBrush(0x000000 if is_white_txt else 0xFFFFFF)
                     fill_r = wintypes.RECT(0, 0, w_px, h_px)
                     user32.FillRect(hdc, ctypes.byref(fill_r), bg_brush)
                     gdi32.DeleteObject(bg_brush)
 
-                    gdi32.SetBkMode(hdc, 1)  # TRANSPARENT
+                    gdi32.SetBkMode(hdc, 1)
                     gdi32.SetTextColor(hdc, (b_c << 16) | (g_c << 8) | r_c)
                     draw_r = wintypes.RECT(4, 2, w_px - 4, h_px - 2)
                     user32.DrawTextW(hdc, txt_s, len(txt_s), ctypes.byref(draw_r), 0x00000020)
@@ -14856,15 +14989,37 @@ class DashboardScreen(Screen):
                     w_pt = im.width * 0.34
                     h_pt = im.height * 0.34
                 else:
-                    # Android के लिए
-                    from kivy.core.text import Label as CoreLabel
-                    cl = CoreLabel(text=txt_s, font_size=font_px, bold=is_bold, color=color_rgba)
-                    cl.refresh()
-                    tex = cl.texture
-                    tex.save(tmp_png, flipped=False)
-                    aspect = tex.width / float(max(tex.height, 1))
-                    h_pt = font_px * 0.44
-                    w_pt = h_pt * aspect
+                    # 📱 Android के असली HarfBuzz/Canvas इंजन से 100% सटीक देवनागरी रेंडरिंग
+                    from jnius import autoclass
+                    Paint = autoclass('android.graphics.Paint')
+                    Typeface = autoclass('android.graphics.Typeface')
+                    Bitmap = autoclass('android.graphics.Bitmap')
+                    BitmapConfig = autoclass('android.graphics.Bitmap$Config')
+                    Canvas = autoclass('android.graphics.Canvas')
+                    ColorAnd = autoclass('android.graphics.Color')
+                    FileOutputStream = autoclass('java.io.FileOutputStream')
+                    CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+
+                    paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    paint.setTextSize(float(font_px * 1.4))
+                    paint.setColor(ColorAnd.argb(255, r_c, g_c, b_c))
+                    paint.setTypeface(Typeface.DEFAULT_BOLD if is_bold else Typeface.DEFAULT)
+
+                    w_px = max(int(paint.measureText(txt_s)) + 16, 20)
+                    fm = paint.getFontMetrics()
+                    h_px = max(int(fm.descent - fm.ascent) + 12, 20)
+
+                    bmp = Bitmap.createBitmap(w_px, h_px, BitmapConfig.ARGB_8888)
+                    bmp.eraseColor(0)  # पारदर्शी बैकग्राउंड
+                    cvs = Canvas(bmp)
+                    cvs.drawText(txt_s, 8.0, float(-fm.ascent + 4), paint)
+
+                    fos = FileOutputStream(tmp_png)
+                    bmp.compress(CompressFormat.PNG, 100, fos)
+                    fos.close()
+
+                    w_pt = w_px * 0.34
+                    h_pt = h_px * 0.34
 
                 if w_pt > max_w_pt:
                     scale_f = max_w_pt / w_pt
@@ -14873,6 +15028,7 @@ class DashboardScreen(Screen):
                 img = RLImage(tmp_png, width=w_pt, height=h_pt)
                 img.hAlign = align_mode
                 return img
+
 
             def _eng_name_to_hindi(raw_nm):
                 s = str(raw_nm or '').strip()
@@ -15027,7 +15183,9 @@ class DashboardScreen(Screen):
                         _hi_img(f"₹ {w_rt.text.strip()}", font_px=21, is_bold=False, max_w_pt=60),
                         _hi_img(f"₹ {a_v:.2f}", font_px=21, is_bold=False, max_w_pt=95)
                     ])
-                    h_rows.append([
+
+                # लूप खत्म होने के बाद ही कुल योग जोड़ें
+                h_rows.append([
                     Paragraph("", td_c),
                     _hi_img("कुल योग", font_px=22, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=80),
                     Paragraph(f"<b>{tot_h_cnt}</b>", td_b),
@@ -15035,6 +15193,7 @@ class DashboardScreen(Screen):
                     Paragraph("<b>---</b>", td_c),
                     _hi_img(f"₹ {tot_h_amt:.2f}", font_px=22, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=95)
                 ])
+
                 t_halwa = Table(h_rows, colWidths=[40, 90, 80, 176, 65, 100])
                 t_halwa.setStyle(TableStyle([
                     ('GRID', (0,0), (-1,-1), 0.8, colors.HexColor("#4A4A4A")),
