@@ -6795,7 +6795,7 @@ class DashboardScreen(Screen):
         lbl_att.bind(size=lbl_att.setter('text_size'))
         self.content_area.add_widget(lbl_att)
         
-        top_bar = GridLayout(cols=2 if is_mob else 9, size_hint_y=None, height=dp(230) if is_mob else 50, spacing=dp(8) if is_mob else 10, padding=5)
+        top_bar = GridLayout(cols=2 if is_mob else 10, size_hint_y=None, height=dp(275) if is_mob else 50, spacing=dp(8) if is_mob else 8, padding=5)
         top_bar.add_widget(Label(text='Select Class:', color=(0,0,0,1), bold=True, font_size=sp(13) if is_mob else 13))
         self.att_class_spinner = CustomSpinner(text='Class 1', values=('Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5'), size_hint_y=None, height=dp(42) if is_mob else 36)
         self.att_class_spinner.bind(text=lambda spinner, text: self.refresh_attendance_grid()); top_bar.add_widget(self.att_class_spinner)
@@ -6815,6 +6815,14 @@ class DashboardScreen(Screen):
         btn_print_monthly_pdf = Button(text='PRINT MONTHLY', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
         btn_print_annual_pdf = Button(text='PRINT ANNUAL', background_color=(0.05, 0.35, 0.6, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
         top_bar.add_widget(btn_print_monthly_pdf); top_bar.add_widget(btn_print_annual_pdf)
+
+        btn_top3_cert = Button(text='🏆 TOP 3 CERTIFICATES', background_color=(0.48, 0.12, 0.65, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
+        btn_top3_cert.bind(on_press=lambda x: self.generate_top3_attendance_certificates_pdf())
+        top_bar.add_widget(btn_top3_cert)
+        
+        btn_sept30_att = Button(text='📊 30 SEPT STRENGTH', background_color=(0.48, 0.12, 0.12, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
+        btn_sept30_att.bind(on_press=self.open_sept30_enrollment_strength_popup)
+        top_bar.add_widget(btn_sept30_att)
 
         self.content_area.add_widget(top_bar)
         self.attendance_grid_box = BoxLayout(orientation='vertical', padding=5); self.content_area.add_widget(self.attendance_grid_box)
@@ -15589,6 +15597,324 @@ class DashboardScreen(Screen):
         except Exception as ex:
             self.popup('Print Error', f"Ledger PDF Compilation Failed: {str(ex)}")
     
+    def open_sept30_enrollment_strength_popup(self, instance=None):
+        from datetime import datetime
+        is_mob = (kivy_platform != 'win')
+        now = datetime.today()
+        curr_yr = now.year if now.month >= 4 else (now.year - 1)
+
+        pl = BoxLayout(orientation='vertical', padding=dp(15) if is_mob else 18, spacing=dp(10))
+        pl.add_widget(Label(text='Select Academic Session (As on 30 September):', color=(1, 1, 1, 1), bold=True, font_size=sp(13.5), size_hint_y=None, height=dp(26)))
+        sp_yr = CustomSpinner(text=str(curr_yr), values=('2024', '2025', '2026', '2027', '2028', '2029', '2030'), size_hint_y=None, height=dp(42))
+        pl.add_widget(sp_yr)
+
+        b_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44))
+        btn_go = Button(text='PRINT 30 SEPT STRENGTH PDF', background_normal='', background_color=(0.48, 0.12, 0.12, 1), bold=True, font_size=sp(12))
+        btn_cn = Button(text='CANCEL', size_hint_x=0.35, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12))
+        b_row.add_widget(btn_go); b_row.add_widget(btn_cn)
+        pl.add_widget(b_row)
+
+        pop = Popup(title='Details of Strength of Students (30 Sept)', content=pl, size_hint=(0.92, 0.38) if is_mob else (0.46, 0.32), auto_dismiss=False, background='', background_color=(0.14, 0.14, 0.14, 0.98))
+        btn_cn.bind(on_press=pop.dismiss)
+        btn_go.bind(on_press=lambda x: [pop.dismiss(), self.generate_sept30_enrollment_strength_pdf(int(sp_yr.text.strip()))])
+        pop.open()
+
+    def generate_sept30_enrollment_strength_pdf(self, session_start_yr=2026):
+        import os
+        from datetime import datetime
+        from reportlab.lib.pagesizes import landscape, A4
+        from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib import colors
+
+        if not os.path.exists(EXCEL_FILE):
+            self.popup('Alert', 'Student Database (Student_Database.xlsx) not found!')
+            return
+
+        try:
+            all_st = self._get_fast_excel_records(EXCEL_FILE)
+            tc_srs = self._get_tc_issued_sr_set()
+            cutoff_dt = datetime(session_start_yr, 9, 30)
+            sess_start_dt = datetime(session_start_yr, 4, 1)
+            sess_str = f"{session_start_yr}-{session_start_yr+1}"
+
+            stats = {c: {k: 0 for k in ['tot_b','tot_g','sc_b','sc_g','obc_b','obc_g','gen_b','gen_g','new_b','new_g','cwsn_b','cwsn_g']} for c in range(1, 6)}
+
+            for r in all_st:
+                nm = str(r.get('NAME', '')).strip()
+                if not nm or nm.lower() in ['nan', 'none']:
+                    continue
+                if not self._is_student_active_in_session(r, sess_str, tc_srs):
+                    continue
+
+                adm_raw = format_date_dd_mm_yyyy(r.get('ADMISSION DATE', ''))
+                adm_dt = None
+                if adm_raw and len(adm_raw.split('-')) == 3:
+                    try:
+                        d_p, m_p, y_p = map(int, adm_raw.split('-'))
+                        adm_dt = datetime(y_p, m_p, d_p)
+                        if adm_dt > cutoff_dt:
+                            continue
+                    except Exception:
+                        pass
+
+                c_digits = ''.join(filter(str.isdigit, str(r.get('CLASS', ''))))
+                if not c_digits or int(c_digits[0]) not in stats:
+                    continue
+                c_num = int(c_digits[0])
+
+                gen = str(r.get('GENDER', '')).strip().lower()
+                is_girl = any(g in gen for g in ['girl', 'female', 'f'])
+                sfx = 'g' if is_girl else 'b'
+
+                stats[c_num][f'tot_{sfx}'] += 1
+
+                cat = str(r.get('CATEGORY', '')).strip().upper()
+                if 'SC' in cat or 'ST' in cat:
+                    stats[c_num][f'sc_{sfx}'] += 1
+                elif 'OBC' in cat or 'OTHER BACKWARD' in cat:
+                    stats[c_num][f'obc_{sfx}'] += 1
+                else:
+                    stats[c_num][f'gen_{sfx}'] += 1
+
+                if adm_dt and sess_start_dt <= adm_dt <= cutoff_dt:
+                    stats[c_num][f'new_{sfx}'] += 1
+
+                cwsn_v = str(r.get('CWSN (YES/NO)', r.get('CWSN', ''))).strip().upper()
+                if cwsn_v in ['YES', 'Y', '1']:
+                    stats[c_num][f'cwsn_{sfx}'] += 1
+
+            out_pdf = f"Details_Of_Strength_30_Sept_{session_start_yr}.pdf"
+            doc = SimpleDocTemplate(out_pdf, pagesize=landscape(A4), rightMargin=18, leftMargin=18, topMargin=22, bottomMargin=20)
+            story = []
+
+            MAROON = colors.HexColor("#6D2828")
+            h1 = ParagraphStyle('S30H1', fontName='Helvetica-Bold', fontSize=16, leading=20, textColor=MAROON, alignment=1)
+            h2 = ParagraphStyle('S30H2', fontName='Helvetica-Bold', fontSize=11, leading=15, textColor=colors.black, alignment=1)
+            th = ParagraphStyle('S30TH', fontName='Helvetica-Bold', fontSize=8.5, leading=11, textColor=colors.black, alignment=1)
+            td = ParagraphStyle('S30TD', fontName='Helvetica', fontSize=9.5, leading=12, textColor=colors.black, alignment=1)
+            tdb = ParagraphStyle('S30TDB', fontName='Helvetica-Bold', fontSize=10, leading=13, textColor=colors.black, alignment=1)
+
+            story.append(Paragraph("<b>DETAILS OF STRENGTH OF STUDENTS</b>", h1))
+            story.append(Paragraph(f"<b>DATE:- &nbsp;&nbsp; 30/09/{session_start_yr} &nbsp;&nbsp;&nbsp;&nbsp; SCHOOL:- &nbsp; Primary School Panauta</b>", h2))
+            story.append(Paragraph("<b>U-DISE CODE:- &nbsp; 09191204201 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; BLOCK:- &nbsp; Wazirganj &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; DISTRICT:- &nbsp; Budaun</b>", h2))
+            story.append(Spacer(1, 10))
+
+            r1 = [
+                Paragraph("<b>Class</b>", th),
+                Paragraph("<b>Total Registered<br/>Students</b>", th), "", "",
+                Paragraph("<b>Schedule Caste</b>", th), "", "",
+                Paragraph("<b>Other Backward<br/>Caste</b>", th), "", "",
+                Paragraph("<b>General Caste</b>", th), "", "",
+                Paragraph("<b>New Enrollment</b>", th), "", "",
+                Paragraph("<b>CWSN</b>", th), "", ""
+            ]
+            r2 = [Paragraph("", th)] + [Paragraph(f"<b>{x}</b>", th) for _ in range(6) for x in ("Boys", "Girls", "Total")]
+            t_rows = [r1, r2]
+
+            grand = {k: 0 for k in ['tot_b','tot_g','sc_b','sc_g','obc_b','obc_g','gen_b','gen_g','new_b','new_g','cwsn_b','cwsn_g']}
+            for c_i in range(1, 6):
+                d = stats[c_i]
+                for k in grand:
+                    grand[k] += d[k]
+                t_rows.append([
+                    Paragraph(f"<b>{c_i}</b>", tdb),
+                    Paragraph(str(d['tot_b']), td), Paragraph(str(d['tot_g']), td), Paragraph(f"<b>{d['tot_b']+d['tot_g']}</b>", tdb),
+                    Paragraph(str(d['sc_b']), td), Paragraph(str(d['sc_g']), td), Paragraph(f"<b>{d['sc_b']+d['sc_g']}</b>", tdb),
+                    Paragraph(str(d['obc_b']), td), Paragraph(str(d['obc_g']), td), Paragraph(f"<b>{d['obc_b']+d['obc_g']}</b>", tdb),
+                    Paragraph(str(d['gen_b']), td), Paragraph(str(d['gen_g']), td), Paragraph(f"<b>{d['gen_b']+d['gen_g']}</b>", tdb),
+                    Paragraph(str(d['new_b']), td), Paragraph(str(d['new_g']), td), Paragraph(f"<b>{d['new_b']+d['new_g']}</b>", tdb),
+                    Paragraph(str(d['cwsn_b']), td), Paragraph(str(d['cwsn_g']), td), Paragraph(f"<b>{d['cwsn_b']+d['cwsn_g']}</b>", tdb),
+                ])
+
+            t_rows.append([
+                Paragraph("<b>Total</b>", tdb),
+                Paragraph(f"<b>{grand['tot_b']}</b>", tdb), Paragraph(f"<b>{grand['tot_g']}</b>", tdb), Paragraph(f"<b>{grand['tot_b']+grand['tot_g']}</b>", tdb),
+                Paragraph(f"<b>{grand['sc_b']}</b>", tdb), Paragraph(f"<b>{grand['sc_g']}</b>", tdb), Paragraph(f"<b>{grand['sc_b']+grand['sc_g']}</b>", tdb),
+                Paragraph(f"<b>{grand['obc_b']}</b>", tdb), Paragraph(f"<b>{grand['obc_g']}</b>", tdb), Paragraph(f"<b>{grand['obc_b']+grand['obc_g']}</b>", tdb),
+                Paragraph(f"<b>{grand['gen_b']}</b>", tdb), Paragraph(f"<b>{grand['gen_g']}</b>", tdb), Paragraph(f"<b>{grand['gen_b']+grand['gen_g']}</b>", tdb),
+                Paragraph(f"<b>{grand['new_b']}</b>", tdb), Paragraph(f"<b>{grand['new_g']}</b>", tdb), Paragraph(f"<b>{grand['new_b']+grand['new_g']}</b>", tdb),
+                Paragraph(f"<b>{grand['cwsn_b']}</b>", tdb), Paragraph(f"<b>{grand['cwsn_g']}</b>", tdb), Paragraph(f"<b>{grand['cwsn_b']+grand['cwsn_g']}</b>", tdb),
+            ])
+
+            col_w = [48] + [41.5] * 18
+            tbl = Table(t_rows, colWidths=col_w)
+            tbl.setStyle(TableStyle([
+                ('GRID', (0,0), (-1,-1), 1.1, colors.black),
+                ('BOX', (0,0), (-1,-1), 1.6, colors.black),
+                ('SPAN', (0,0), (0,1)),
+                ('SPAN', (1,0), (3,0)), ('SPAN', (4,0), (6,0)), ('SPAN', (7,0), (9,0)),
+                ('SPAN', (10,0), (12,0)), ('SPAN', (13,0), (15,0)), ('SPAN', (16,0), (18,0)),
+                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+                ('TOPPADDING', (0,0), (-1,-1), 5),
+                ('BOTTOMPADDING', (0,0), (-1,-1), 5),
+            ]))
+            story.append(tbl)
+            story.append(Spacer(1, 14))
+
+            non_bpl_boys = max(0, grand['tot_b'] - grand['sc_b'])
+            sub_tbl = Table([
+                [Paragraph("<b>Total<br/>Girls</b>", th), Paragraph("<b>SC<br/>Boys</b>", th), Paragraph("<b>BPL<br/>Boys</b>", th), Paragraph("<b>Non-<br/>BPL<br/>Boys</b>", th)],
+                [Paragraph(f"<b>{grand['tot_g']}</b>", tdb), Paragraph(f"<b>{grand['sc_b']}</b>", tdb), Paragraph(f"<b>{non_bpl_boys}</b>", tdb), Paragraph(f"<b>{grand['sc_b']}</b>", tdb)]
+            ], colWidths=[45, 45, 45, 45])
+            sub_tbl.setStyle(TableStyle([
+                ('GRID', (0,0), (-1,-1), 1.1, colors.black),
+                ('BOX', (0,0), (-1,-1), 1.5, colors.black),
+                ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+                ('TOPPADDING', (0,0), (-1,-1), 4),
+                ('BOTTOMPADDING', (0,0), (-1,-1), 4)
+            ]))
+            story.append(sub_tbl)
+
+            doc.build(story)
+            self.popup('30 Sept Strength Ready', f"✅ 30 September Enrollment Strength PDF Generated!\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as e:
+            self.popup('Print Error', str(e))
+    
+    def generate_top3_attendance_certificates_pdf(self):
+        import os
+        from reportlab.lib.pagesizes import landscape, A4
+        from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer, PageBreak
+        from reportlab.lib import colors
+
+        sel_class = self.att_class_spinner.text.strip()
+        sel_month = self.att_month_spinner.text.strip()
+        sel_year = self.att_year_spinner.text.strip()
+        target_period = f"{sel_month}-{sel_year}".lower()
+
+        if not os.path.exists(ATTENDANCE_FILE) or not os.path.exists(EXCEL_FILE):
+            self.popup('Alert', 'Attendance or Student Database not found!')
+            return
+
+        temp_cert_pngs = []
+        try:
+            st_map = {}
+            for r in self._get_fast_excel_records(EXCEL_FILE):
+                sr_k = str(r.get('SR NO', '')).strip().split('.')[0].strip()
+                if sr_k:
+                    st_map[sr_k] = {
+                        'name': str(r.get('NAME', '')).strip().upper(),
+                        'father': str(r.get("FATHER'S NAME", '')).strip().upper(),
+                        'gender': str(r.get('GENDER', '')).strip().lower()
+                    }
+
+            df_att = pd.read_excel(ATTENDANCE_FILE, dtype=str)
+            candidates = []
+            for _, ra in df_att.iterrows():
+                if str(ra.get('Class', '')).strip().lower() == sel_class.lower() and str(ra.get('Month-Year', '')).strip().lower() == target_period:
+                    sr_c = str(ra.get('SR NO', '')).strip().split('.')[0].strip()
+                    w_d = float(str(ra.get('Month Working Days', 0)).strip() or 0)
+                    p_d = float(str(ra.get('Month Presents', 0)).strip() or 0)
+                    if w_d > 0 and p_d > 0:
+                        pct = round((p_d / w_d) * 100.0, 2)
+                        info = st_map.get(sr_c, {'name': str(ra.get('NAME', '')).strip().upper(), 'father': '', 'gender': 'boy'})
+                        candidates.append({
+                            'sr': sr_c, 'name': info['name'], 'father': info['father'],
+                            'gender': info['gender'], 'present': int(p_d), 'working': int(w_d), 'pct': pct
+                        })
+
+            if not candidates:
+                self.popup('No Data', f'No attendance records saved for {sel_class} ({sel_month}-{sel_year})!')
+                return
+
+            candidates.sort(key=lambda x: (-x['pct'], -x['present'], x['name']))
+            top3 = candidates[:3]
+            ranks_hi = ['प्रथम', 'द्वितीय', 'तृतीय']
+
+            m_hi_map = {
+                'January': 'जनवरी', 'February': 'फ़रवरी', 'March': 'मार्च', 'April': 'अप्रैल',
+                'May': 'मई', 'June': 'जून', 'July': 'जुलाई', 'August': 'अगस्त',
+                'September': 'सितंबर', 'October': 'अक्टूबर', 'November': 'नवंबर', 'December': 'दिसंबर'
+            }
+            m_hi = m_hi_map.get(sel_month, sel_month)
+            y_int = int(sel_year)
+            sess_yr = f"{y_int}-{y_int+1}" if sel_month in ('April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December') else f"{y_int-1}-{y_int}"
+            cls_num = ''.join(filter(str.isdigit, sel_class)) or sel_class
+
+            out_pdf = f"Top3_Attendance_Certificates_{sel_class.replace(' ', '_')}_{sel_month}_{sel_year}.pdf"
+            doc = SimpleDocTemplate(out_pdf, pagesize=landscape(A4), rightMargin=42, leftMargin=42, topMargin=38, bottomMargin=32)
+            story = []
+
+            for idx_t, st in enumerate(top3):
+                rank_word = ranks_hi[idx_t]
+                is_girl = any(g in st['gender'] for g in ['girl', 'female', 'f'])
+                salutation = "कुमारी" if is_girl else "मास्टर"
+                child_rel = "पुत्री" if is_girl else "पुत्र"
+
+                story.append(Spacer(1, 14))
+                story.append(render_hindi_pdf("प्राथमिक विद्यालय पनौटा", font_px=56, color_rgba=(0.04, 0.21, 0.39, 1), is_bold=True, align_mode='CENTER', max_w_pt=600, cleanup_list=temp_cert_pngs))
+                story.append(Spacer(1, 4))
+                story.append(render_hindi_pdf("वज़ीरगंज, बदायूँ", font_px=42, color_rgba=(0.04, 0.21, 0.39, 1), is_bold=True, align_mode='CENTER', max_w_pt=450, cleanup_list=temp_cert_pngs))
+                story.append(Spacer(1, 10))
+                story.append(render_hindi_pdf(f"सत्र - {sess_yr}  (माह : {m_hi} {sel_year})", font_px=32, color_rgba=(0.1, 0.35, 0.68, 1), is_bold=True, align_mode='CENTER', max_w_pt=520, cleanup_list=temp_cert_pngs))
+                story.append(Spacer(1, 8))
+                story.append(render_hindi_pdf("प्रमाण पत्र", font_px=34, color_rgba=(0.78, 0.22, 0.04, 1), is_bold=True, align_mode='CENTER', max_w_pt=300, cleanup_list=temp_cert_pngs))
+                story.append(Spacer(1, 16))
+
+                line1 = f"प्रमाणित किया जाता है कि {salutation} {st['name']}  {child_rel} श्री {st['father']}"
+                line2 = f"ने कक्षा - {cls_num} में {st['pct']:.1f}% ({st['present']}/{st['working']} दिवस) उपस्थिति के साथ {rank_word} स्थान प्राप्त किया।"
+                line3 = "विद्यालय इनके उज्ज्वल भविष्य की कामना करता है।"
+
+                story.append(render_hindi_pdf(line1, font_px=27, color_rgba=(0.15, 0.15, 0.15, 1), is_bold=True, align_mode='CENTER', max_w_pt=720, cleanup_list=temp_cert_pngs))
+                story.append(Spacer(1, 12))
+                story.append(render_hindi_pdf(line2, font_px=27, color_rgba=(0.15, 0.15, 0.15, 1), is_bold=True, align_mode='CENTER', max_w_pt=730, cleanup_list=temp_cert_pngs))
+                story.append(Spacer(1, 14))
+                story.append(render_hindi_pdf(line3, font_px=27, color_rgba=(0.02, 0.42, 0.18, 1), is_bold=True, align_mode='CENTER', max_w_pt=650, cleanup_list=temp_cert_pngs))
+                story.append(Spacer(1, 58))
+
+                t_sig = Table([[
+                    render_hindi_pdf("दिनांक : .....................", font_px=25, color_rgba=(0.75, 0.08, 0.08, 1), is_bold=True, align_mode='LEFT', max_w_pt=220, cleanup_list=temp_cert_pngs),
+                    render_hindi_pdf("कक्षाध्यापक हस्ताक्षर", font_px=25, color_rgba=(0.75, 0.08, 0.08, 1), is_bold=True, align_mode='CENTER', max_w_pt=220, cleanup_list=temp_cert_pngs),
+                    render_hindi_pdf("प्रधानाध्यापक हस्ताक्षर", font_px=25, color_rgba=(0.75, 0.08, 0.08, 1), is_bold=True, align_mode='RIGHT', max_w_pt=220, cleanup_list=temp_cert_pngs)
+                ]], colWidths=[245, 255, 255])
+                t_sig.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'BOTTOM')]))
+                story.append(t_sig)
+
+                if idx_t < len(top3) - 1:
+                    story.append(PageBreak())
+
+            def _draw_tricolor_cert_bg(canvas, document):
+                canvas.saveState()
+                w, h = landscape(A4)
+                canvas.setStrokeColor(colors.HexColor("#FF671F"))
+                canvas.setLineWidth(5)
+                canvas.rect(18, 18, w - 36, h - 36)
+
+                canvas.setStrokeColor(colors.HexColor("#046A38"))
+                canvas.setLineWidth(3)
+                canvas.rect(25, 25, w - 50, h - 50)
+
+                canvas.setStrokeColor(colors.HexColor("#06038D"))
+                canvas.setLineWidth(1.2)
+                canvas.rect(30, 30, w - 60, h - 60)
+
+                if os.path.exists(get_exe_safe_path("basic.png")):
+                    canvas.drawImage(get_exe_safe_path("basic.png"), 48, h - 135, width=78, height=74, mask='auto')
+                logo_p = get_exe_safe_path("logo.png")
+                if os.path.exists(logo_p):
+                    canvas.drawImage(logo_p, w - 126, h - 135, width=78, height=74, mask='auto')
+                    canvas.saveState()
+                    canvas.setFillAlpha(0.08)
+                    canvas.drawImage(logo_p, (w - 310) / 2.0, (h - 310) / 2.0 - 15, width=310, height=310, mask='auto')
+                    canvas.restoreState()
+                canvas.restoreState()
+
+            doc.build(story, onFirstPage=_draw_tricolor_cert_bg, onLaterPages=_draw_tricolor_cert_bg)
+            self.popup('Certificates Ready', f"🏆 Top {len(top3)} Attendance Certificates Generated!\nClass: {sel_class} ({sel_month} {sel_year})\nSaved: {out_pdf}")
+            open_file_cross_platform(out_pdf)
+        except Exception as e:
+            self.popup('Certificate Error', str(e))
+        finally:
+            for tp in temp_cert_pngs:
+                try:
+                    if os.path.exists(tp):
+                        os.remove(tp)
+                except Exception:
+                    pass
+   
     def load_photo_gallery_view(self):
         self.content_area.clear_widgets()
         self.current_view = 'photo_gallery'
@@ -15937,6 +16263,7 @@ class DashboardScreen(Screen):
 
         import threading
         threading.Thread(target=_bg_silent_pull, daemon=True).start()
+  
 
     def open_google_drive_sync_popup(self):
         is_mob = (kivy_platform != 'win')
