@@ -1126,7 +1126,7 @@ def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=Tr
         argb_val = ctypes.c_int32((255 << 24) | (int(r_c) << 16) | (int(g_c) << 8) | int(b_c)).value
         paint.setColor(argb_val)
 
-        w_px = max(int(paint.measureText(j_txt)) + 16, 20)
+        w_px = max(int(paint.measureText(j_txt, 0, j_txt.length())) + 16, 20)
         fm = paint.getFontMetrics()
         h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
@@ -1136,7 +1136,7 @@ def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=Tr
         bmp = Bitmap.createBitmap(int(w_px), int(h_px), cfg_argb)
         bmp.eraseColor(0)
         cvs = Canvas(bmp)
-        cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
+        cvs.drawText(j_txt, 0, j_txt.length(), 8.0, float(-fm.ascent + 4.0), paint)
 
         baos = ByteArrayOutputStream()
         bmp.compress(fmt_png, 100, baos)
@@ -15155,7 +15155,7 @@ class DashboardScreen(Screen):
                     argb_val = ctypes.c_int32((255 << 24) | (int(r_c) << 16) | (int(g_c) << 8) | int(b_c)).value
                     paint.setColor(argb_val)
 
-                    w_px = max(int(paint.measureText(j_txt)) + 16, 20)
+                    w_px = max(int(paint.measureText(j_txt, 0, j_txt.length())) + 16, 20)
                     fm = paint.getFontMetrics()
                     h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
@@ -15165,7 +15165,7 @@ class DashboardScreen(Screen):
                     bmp = Bitmap.createBitmap(int(w_px), int(h_px), cfg_argb)
                     bmp.eraseColor(0)
                     cvs = Canvas(bmp)
-                    cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
+                    cvs.drawText(j_txt, 0, j_txt.length(), 8.0, float(-fm.ascent + 4.0), paint)
 
                     baos = ByteArrayOutputStream()
                     bmp.compress(fmt_png, 100, baos)
