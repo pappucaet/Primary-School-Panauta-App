@@ -1108,6 +1108,7 @@ def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=Tr
         h_pt = im.height * 0.34
     else:
         from jnius import autoclass
+        JString = autoclass('java.lang.String')
         Paint = autoclass('android.graphics.Paint')
         Typeface = autoclass('android.graphics.Typeface')
         Bitmap = autoclass('android.graphics.Bitmap')
@@ -1117,21 +1118,22 @@ def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=Tr
         FileOutputStream = autoclass('java.io.FileOutputStream')
         CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
 
+        j_txt = JString(str(txt_s))
         paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.setTextSize(float(font_px * 1.4))
-        paint.setColor(ColorAnd.argb(255, r_c, g_c, b_c))
+        paint.setColor(ColorAnd.argb(255, int(r_c), int(g_c), int(b_c)))
         paint.setTypeface(Typeface.DEFAULT_BOLD if is_bold else Typeface.DEFAULT)
 
-        w_px = max(int(paint.measureText(txt_s)) + 16, 20)
+        w_px = max(int(paint.measureText(j_txt)) + 16, 20)
         fm = paint.getFontMetrics()
         h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
-        bmp = Bitmap.createBitmap(w_px, h_px, BitmapConfig.ARGB_8888)
+        bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.ARGB_8888)
         bmp.eraseColor(0)
         cvs = Canvas(bmp)
-        cvs.drawText(txt_s, 8.0, float(-fm.ascent + 4), paint)
+        cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
 
-        fos = FileOutputStream(tmp_png)
+        fos = FileOutputStream(JString(str(tmp_png)))
         bmp.compress(CompressFormat.PNG, 100, fos)
         fos.close()
 
@@ -14988,9 +14990,11 @@ class DashboardScreen(Screen):
 
                     w_pt = im.width * 0.34
                     h_pt = im.height * 0.34
+                
                 else:
                     # 📱 Android के असली HarfBuzz/Canvas इंजन से 100% सटीक देवनागरी रेंडरिंग
                     from jnius import autoclass
+                    JString = autoclass('java.lang.String')
                     Paint = autoclass('android.graphics.Paint')
                     Typeface = autoclass('android.graphics.Typeface')
                     Bitmap = autoclass('android.graphics.Bitmap')
@@ -15000,21 +15004,22 @@ class DashboardScreen(Screen):
                     FileOutputStream = autoclass('java.io.FileOutputStream')
                     CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
 
+                    j_txt = JString(str(txt_s))
                     paint = Paint(Paint.ANTI_ALIAS_FLAG)
                     paint.setTextSize(float(font_px * 1.4))
-                    paint.setColor(ColorAnd.argb(255, r_c, g_c, b_c))
+                    paint.setColor(ColorAnd.argb(255, int(r_c), int(g_c), int(b_c)))
                     paint.setTypeface(Typeface.DEFAULT_BOLD if is_bold else Typeface.DEFAULT)
 
-                    w_px = max(int(paint.measureText(txt_s)) + 16, 20)
+                    w_px = max(int(paint.measureText(j_txt)) + 16, 20)
                     fm = paint.getFontMetrics()
                     h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
-                    bmp = Bitmap.createBitmap(w_px, h_px, BitmapConfig.ARGB_8888)
+                    bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.ARGB_8888)
                     bmp.eraseColor(0)  # पारदर्शी बैकग्राउंड
                     cvs = Canvas(bmp)
-                    cvs.drawText(txt_s, 8.0, float(-fm.ascent + 4), paint)
+                    cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
 
-                    fos = FileOutputStream(tmp_png)
+                    fos = FileOutputStream(JString(str(tmp_png)))
                     bmp.compress(CompressFormat.PNG, 100, fos)
                     fos.close()
 
@@ -15028,7 +15033,6 @@ class DashboardScreen(Screen):
                 img = RLImage(tmp_png, width=w_pt, height=h_pt)
                 img.hAlign = align_mode
                 return img
-
 
             def _eng_name_to_hindi(raw_nm):
                 s = str(raw_nm or '').strip()
