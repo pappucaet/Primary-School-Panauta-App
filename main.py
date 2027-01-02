@@ -6355,7 +6355,6 @@ class DashboardScreen(Screen):
         top_bar.add_widget(btn_print_m_h); top_bar.add_widget(btn_print_a_h)
         self.content_area.add_widget(top_bar)
         
-        # बटन्स और नीचे की टेबल लिस्ट के बीच साफ़ गैप
         self.content_area.add_widget(Widget(size_hint_y=None, height=dp(24) if is_mob else 10))
         
         self.hw_grid_box = BoxLayout(orientation='vertical', padding=(5, 8, 5, 5))
@@ -6368,7 +6367,6 @@ class DashboardScreen(Screen):
         self.btn_back_hw.bind(on_press=lambda x: self.show_welcome())
         al.add_widget(self.btn_save_hw); al.add_widget(self.btn_back_hw); self.content_area.add_widget(al)
 
-        # 🖨️ ✨ [मास्टर हेल्थ ड्यूल पीडीएफ जनरेटर इंजन - क्रॉस-प्लेटफ़ॉर्म]
         def action_health_pdf_engine(is_annual_mode=False):
             cls = self.hw_class_spinner.text.strip()
             mn = self.hw_month_spinner.text.strip()
@@ -6378,11 +6376,18 @@ class DashboardScreen(Screen):
             if not os.path.exists(EXCEL_FILE) or not os.path.exists(hw_file):
                 self.popup('Alert', 'Required database files are missing!'); return
             try:
-                st_df = pd.read_excel(EXCEL_FILE, dtype=str)
+                all_st = self._get_fast_excel_records(EXCEL_FILE) if hasattr(self, '_get_fast_excel_records') else []
+                if not all_st:
+                    st_df = pd.read_excel(EXCEL_FILE, dtype=str)
+                    all_st = [dict(r_st) for _, r_st in st_df.iterrows()]
+                tc_srs = self._get_tc_issued_sr_set() if hasattr(self, '_get_tc_issued_sr_set') else set()
+
                 class_students_list = []
-                for _, r_st in st_df.iterrows():
+                for r_st in all_st:
                     if str(r_st.get('CLASS', '')).strip().lower() == cls.lower():
-                        class_students_list.append(dict(r_st))
+                        if hasattr(self, '_is_student_active_in_session') and not self._is_student_active_in_session(r_st, yr, tc_srs):
+                            continue
+                        class_students_list.append(r_st)
                 if not class_students_list:
                     self.popup('No Data', f'No profiles found for {cls}'); return
                 
@@ -6422,24 +6427,24 @@ class DashboardScreen(Screen):
                     table_data_matrix = [headers_list]
                     
                     for s_row in class_students_list:
-                        sr = str(s_row.get('SR NO', '')).strip().split('.')[0]
+                        sr = str(s_row.get('SR NO', '')).strip().split('.')[0].strip()
                         name = str(s_row.get('NAME', '')).strip().upper()
                         f_name = str(s_row.get("FATHER'S NAME", '')).strip().upper()
                         
-                        ap_rec = next((r for r in hw_records_list if str(r.get('Class', '')).strip().lower() == cls.lower() and str(r.get('Month', '')).strip().lower() == 'april' and yr in str(r.get('Year', '')) and str(r.get('SR NO', '')).strip().split('.') == sr), None)
-                        nv_rec = next((r for r in hw_records_list if str(r.get('Class', '')).strip().lower() == cls.lower() and str(r.get('Month', '')).strip().lower() == 'november' and yr in str(r.get('Year', '')) and str(r.get('SR NO', '')).strip().split('.') == sr), None)
+                        ap_rec = next((r for r in hw_records_list if str(r.get('Class', '')).strip().lower() == cls.lower() and str(r.get('Month', '')).strip().lower() == 'april' and yr in str(r.get('Year', '')) and str(r.get('SR NO', '')).strip().split('.')[0].strip() == sr), None)
+                        nv_rec = next((r for r in hw_records_list if str(r.get('Class', '')).strip().lower() == cls.lower() and str(r.get('Month', '')).strip().lower() == 'november' and yr in str(r.get('Year', '')) and str(r.get('SR NO', '')).strip().split('.')[0].strip() == sr), None)
                         
-                        h_ap = str(ap_rec.get('Height_cm', '---')).strip() if ap_rec else "---"
-                        w_ap = str(ap_rec.get('Weight_kg', '---')).strip() if ap_rec else "---"
-                        h_nv = str(nv_rec.get('Height_cm', '---')).strip() if nv_rec else "---"
-                        w_nv = str(nv_rec.get('Weight_kg', '---')).strip() if nv_rec else "---"
+                        h_ap = str(ap_rec.get('Height_cm', '---')).strip() if ap_rec and str(ap_rec.get('Height_cm', '')).strip() not in ['', 'nan', 'None'] else "---"
+                        w_ap = str(ap_rec.get('Weight_kg', '---')).strip() if ap_rec and str(ap_rec.get('Weight_kg', '')).strip() not in ['', 'nan', 'None'] else "---"
+                        h_nv = str(nv_rec.get('Height_cm', '---')).strip() if nv_rec and str(nv_rec.get('Height_cm', '')).strip() not in ['', 'nan', 'None'] else "---"
+                        w_nv = str(nv_rec.get('Weight_kg', '---')).strip() if nv_rec and str(nv_rec.get('Weight_kg', '')).strip() not in ['', 'nan', 'None'] else "---"
                         
                         try:
                             net_h = float(h_nv) - float(h_ap) if h_ap != "---" and h_nv != "---" else 0.0
                             net_w = float(w_nv) - float(w_ap) if w_ap != "---" and w_nv != "---" else 0.0
                             h_growth = f"+{net_h:.1f} cm" if net_h >= 0 else f"{net_h:.1f} cm"
                             w_growth = f"+{net_w:.1f} kg" if net_w >= 0 else f"{net_w:.1f} kg"
-                        except:
+                        except Exception:
                             h_growth, w_growth = "---", "---"
                             
                         table_data_matrix.append([
@@ -6467,17 +6472,17 @@ class DashboardScreen(Screen):
                     table_data_matrix = [headers_list]
                     
                     for s_row in class_students_list:
-                        sr = str(s_row.get('SR NO', '')).strip().split('.')[0]
+                        sr = str(s_row.get('SR NO', '')).strip().split('.')[0].strip()
                         name = str(s_row.get('NAME', '')).strip().upper()
                         f_name = str(s_row.get("FATHER'S NAME", '')).strip().upper()
                         
-                        rec = next((r for r in hw_records_list if str(r.get('Class', '')).strip().lower() == cls.lower() and str(r.get('Month', '')).strip().lower() == mn.lower() and yr in str(r.get('Year', '')) and str(r.get('SR NO', '')).strip().split('.') == sr), None)
+                        rec = next((r for r in hw_records_list if str(r.get('Class', '')).strip().lower() == cls.lower() and str(r.get('Month', '')).strip().lower() == mn.lower() and yr in str(r.get('Year', '')) and str(r.get('SR NO', '')).strip().split('.')[0].strip() == sr), None)
                         
-                        h_val = str(rec.get('Height_cm', '---')).strip() if rec else "---"
-                        w_val = str(rec.get('Weight_kg', '---')).strip() if rec else "---"
+                        h_val = str(rec.get('Height_cm', '---')).strip() if rec and str(rec.get('Height_cm', '')).strip() not in ['', 'nan', 'None'] else "---"
+                        w_val = str(rec.get('Weight_kg', '---')).strip() if rec and str(rec.get('Weight_kg', '')).strip() not in ['', 'nan', 'None'] else "---"
                         
                         try: remark = "NORMAL / HEALTHY" if float(w_val) > 15 else "UNDERWEIGHT" if w_val != "---" else "---"
-                        except: remark = "---"
+                        except Exception: remark = "---"
                         
                         table_data_matrix.append([Paragraph(sr, td_norm), Paragraph(name, td_bold), Paragraph(f_name, td_norm), Paragraph(h_val, td_norm), Paragraph(w_val, td_norm), Paragraph(remark, td_bold)])
                     
@@ -6563,12 +6568,17 @@ class DashboardScreen(Screen):
             try:
                 df_old = pd.read_excel(hw_file, dtype=str)
                 for _, r in df_old.iterrows():
-                    s_id = str(r.get('SR NO', '')).strip().split('.')
+                    s_id = str(r.get('SR NO', '')).strip().split('.')[0].strip()
                     r_class = str(r.get('Class', '')).strip().lower()
                     r_period = str(r.get('Month-Year', '')).strip().lower()
                     if r_class == sel_class and r_period == current_period:
-                        current_data[s_id] = {'h': str(r.get('Height_cm', '')).strip(), 'w': str(r.get('Weight_kg', '')).strip()}
-            except: pass
+                        h_s = str(r.get('Height_cm', '')).strip()
+                        w_s = str(r.get('Weight_kg', '')).strip()
+                        current_data[s_id] = {
+                            'h': '' if h_s.lower() in ['nan', 'none'] else h_s,
+                            'w': '' if w_s.lower() in ['nan', 'none'] else w_s
+                        }
+            except Exception: pass
             
         if os.path.exists(EXCEL_FILE):
             try:
@@ -6584,7 +6594,7 @@ class DashboardScreen(Screen):
                         continue
 
                     raw_sr = str(row.get('SR NO', '')).strip()
-                    sr_val = raw_sr.split('.') if '.' in raw_sr else raw_sr
+                    sr_val = raw_sr.split('.')[0].strip() if '.' in raw_sr else raw_sr
                     if not raw_sr or raw_sr == 'nan': sr_val = str(idx+1)
                     
                     name_val = str(row.get('NAME', '')).strip().upper() if pd.notna(row.get('NAME')) else "Unknown"
@@ -6636,7 +6646,7 @@ class DashboardScreen(Screen):
                 
             self.popup('Success', f"{cls} का {full_period} स्वास्थ्य मापन रिकॉर्ड सफलतापूर्वक अपडेट सुरक्षित!"); self.refresh_hw_grid()
         except Exception as e: self.popup('Error', str(e))
-  
+
     def load_attendance_view(self):
         self.content_area.clear_widgets(); self.current_view = 'attendance'; self.attendance_fields = {}
         is_mob = (kivy_platform != 'win')
@@ -7657,12 +7667,12 @@ class DashboardScreen(Screen):
         is_mob = (kivy_platform != 'win')
         
         if view_type == 'daily':
-            ctrl_bar = GridLayout(cols=2 if is_mob else 6, size_hint_y=None, height=dp(145) if is_mob else 50, spacing=dp(8) if is_mob else 10, padding=5)
-            ctrl_bar.add_widget(Label(text='Select Month:', color=(0,0,0,1), bold=True, font_size=sp(13) if is_mob else 13))
-            self.mdm_month_spinner = CustomSpinner(text='February', values=('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'), size_hint_y=None, height=dp(42) if is_mob else 36)
+            ctrl_bar = GridLayout(cols=2 if is_mob else 7, size_hint_y=None, height=dp(190) if is_mob else 46, spacing=dp(8) if is_mob else 8, padding=4)
+            ctrl_bar.add_widget(Label(text='Select Month:', color=(0,0,0,1), bold=True, font_size=sp(12.5) if is_mob else 12))
+            self.mdm_month_spinner = CustomSpinner(text='November', values=('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'), size_hint_y=None, height=dp(42) if is_mob else 36)
             self.mdm_month_spinner.bind(text=lambda sp, tx: [setattr(self, 'mdm_popup_focus_index', 3), self.refresh_mdm_grid()]); ctrl_bar.add_widget(self.mdm_month_spinner)
             
-            ctrl_bar.add_widget(Label(text='Select Year:', color=(0,0,0,1), bold=True, font_size=sp(13) if is_mob else 13))
+            ctrl_bar.add_widget(Label(text='Select Year:', color=(0,0,0,1), bold=True, font_size=sp(12.5) if is_mob else 12))
             self.mdm_year_spinner = CustomSpinner(text='2026', values=[str(x) for x in range(2020, 2036)], size_hint_y=None, height=dp(42) if is_mob else 36)
             self.mdm_year_spinner.bind(text=lambda sp, tx: [setattr(self, 'mdm_popup_focus_index', 4), self.refresh_mdm_grid()]); ctrl_bar.add_widget(self.mdm_year_spinner)
             
@@ -7670,12 +7680,53 @@ class DashboardScreen(Screen):
             self.btn_scan_mdm.bind(on_press=self.open_mdm_register_scanner_popup)
             ctrl_bar.add_widget(self.btn_scan_mdm)
 
-            self.btn_print_m_food = Button(text='🖨️ PRINT FOOD MPR', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
-            btn_print_m_food_func = getattr(self, 'generate_mdm_monthly_mpr_pdf', None) or getattr(self, 'generate_mdm_pdf_report', lambda: None)
-            self.btn_print_m_food.bind(on_press=lambda x: btn_print_m_food_func())
+            self.btn_print_m_food = Button(text='🖨️ PRINT MPR', background_normal='', background_color=(0.85, 0.45, 0.0, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
+            self.btn_print_m_food.bind(on_press=lambda x: self.generate_mdm_monthly_mpr_pdf())
             ctrl_bar.add_widget(self.btn_print_m_food)
+
+            self.btn_brc_report = Button(text='📋 BRC REPORT', background_normal='', background_color=(0.08, 0.42, 0.78, 1), bold=True, font_size=sp(12) if is_mob else 11, size_hint_y=None, height=dp(42) if is_mob else 36)
+            self.btn_brc_report.bind(on_press=lambda x: self.open_brc_mdm_report_preview_popup())
+            ctrl_bar.add_widget(self.btn_brc_report)
+
             self.mdm_sub_box.add_widget(ctrl_bar)
 
+            # 💱 चारों MDM दरों (Conversion, Fruit, Meetha Halwa, Namkeen Halwa) को बदलने की पट्टी
+            curr_rates = self._get_mdm_all_rates()
+            rates_bar = GridLayout(cols=4 if is_mob else 8, size_hint_y=None, height=dp(84) if is_mob else 38, spacing=dp(6) if is_mob else 8, padding=(5, 2))
+
+            rates_bar.add_widget(Label(text='Conv (₹):', color=(0.55, 0.05, 0.05, 1), bold=True, font_size=sp(12) if is_mob else 11.5))
+            self.mdm_conv_rate_input = CustomText(text=f"{curr_rates['conv']:.2f}", multiline=False, halign='center', size_hint_y=None, height=dp(36) if is_mob else 32)
+            rates_bar.add_widget(self.mdm_conv_rate_input)
+
+            rates_bar.add_widget(Label(text='Fruit (₹):', color=(0.05, 0.45, 0.15, 1), bold=True, font_size=sp(12) if is_mob else 11.5))
+            self.mdm_fruit_rate_input = CustomText(text=f"{curr_rates['fruit']:.2f}", multiline=False, halign='center', size_hint_y=None, height=dp(36) if is_mob else 32)
+            rates_bar.add_widget(self.mdm_fruit_rate_input)
+
+            rates_bar.add_widget(Label(text='Meetha (₹):', color=(0.55, 0.25, 0.0, 1), bold=True, font_size=sp(12) if is_mob else 11.5))
+            self.mdm_meetha_rate_input = CustomText(text=f"{curr_rates['meetha']:.2f}", multiline=False, halign='center', size_hint_y=None, height=dp(36) if is_mob else 32)
+            rates_bar.add_widget(self.mdm_meetha_rate_input)
+
+            rates_bar.add_widget(Label(text='Namkeen (₹):', color=(0.08, 0.35, 0.65, 1), bold=True, font_size=sp(12) if is_mob else 11.5))
+            self.mdm_namkeen_rate_input = CustomText(text=f"{curr_rates['namkeen']:.2f}", multiline=False, halign='center', size_hint_y=None, height=dp(36) if is_mob else 32)
+            rates_bar.add_widget(self.mdm_namkeen_rate_input)
+
+            def _on_any_rate_changed(ins, val):
+                try:
+                    c_v = float(self.mdm_conv_rate_input.text.strip() or 0)
+                    f_v = float(self.mdm_fruit_rate_input.text.strip() or 0)
+                    m_v = float(self.mdm_meetha_rate_input.text.strip() or 0)
+                    n_v = float(self.mdm_namkeen_rate_input.text.strip() or 0)
+                    if c_v > 0 and f_v > 0 and m_v > 0 and n_v > 0:
+                        self._save_mdm_all_rates({'conv': c_v, 'fruit': f_v, 'meetha': m_v, 'namkeen': n_v})
+                        if ins == self.mdm_conv_rate_input:
+                            self.refresh_mdm_grid()
+                except Exception:
+                    pass
+
+            for r_inp in (self.mdm_conv_rate_input, self.mdm_fruit_rate_input, self.mdm_meetha_rate_input, self.mdm_namkeen_rate_input):
+                r_inp.bind(text=_on_any_rate_changed)
+
+            self.mdm_sub_box.add_widget(rates_bar)
             self.mdm_grid_box = BoxLayout(orientation='vertical', padding=5); self.mdm_sub_box.add_widget(self.mdm_grid_box)
             
             al = BoxLayout(orientation='horizontal', size_hint_y=None, height=dp(48) if is_mob else 45, spacing=10)
@@ -7687,7 +7738,7 @@ class DashboardScreen(Screen):
             self.mdm_sub_box.add_widget(al)
             
             self.refresh_mdm_grid()
-            
+  
         elif view_type == 'ledger':
             self.load_mdm_financial_ledger_ui()
             for child in self.mdm_sub_box.children:
@@ -7828,107 +7879,213 @@ class DashboardScreen(Screen):
         from kivy.clock import Clock
         Clock.schedule_once(lambda dt: update_mdm_global_view_colors(), 0.05)
 
+    def _is_nutrient_halwa_period(self, y_val, m_num, day_num):
+        if (y_val == 2026 and m_num in (11, 12)) or (y_val == 2027 and m_num == 1):
+            return True
+        if y_val == 2027 and m_num == 2 and day_num <= 21:
+            return True
+        return False
+
+    def _get_mdm_all_rates(self):
+        import json
+        rates = {'conv': 6.78, 'fruit': 4.00, 'meetha': 7.00, 'namkeen': 4.00}
+        cfg_json = os.path.join(DATA_DIR, 'MDM_Rates_Config.json')
+        if os.path.exists(cfg_json):
+            try:
+                with open(cfg_json, 'r', encoding='utf-8') as f:
+                    saved = json.load(f)
+                for k in rates:
+                    if float(saved.get(k, 0)) > 0:
+                        rates[k] = float(saved[k])
+                return rates
+            except Exception:
+                pass
+        # पुराने सिंगल रेट फाइल का बैकअप समर्थन
+        old_cfg = os.path.join(DATA_DIR, 'MDM_Rate_Config.txt')
+        if os.path.exists(old_cfg):
+            try:
+                v = float(open(old_cfg, 'r', encoding='utf-8').read().strip())
+                if v > 0:
+                    rates['conv'] = v
+            except Exception:
+                pass
+        return rates
+
+    def _save_mdm_all_rates(self, new_rates_dict):
+        import json
+        try:
+            with open(os.path.join(DATA_DIR, 'MDM_Rates_Config.json'), 'w', encoding='utf-8') as f:
+                json.dump(new_rates_dict, f)
+        except Exception:
+            pass
+
+    def _get_mdm_conversion_rate(self):
+        return self._get_mdm_all_rates()['conv']
+
+    def _get_friday_halwa_info(self, day_num):
+        rts = self._get_mdm_all_rates()
+        fri_nth = ((day_num - 1) // 7) + 1
+        if fri_nth in (1, 3):
+            return "Meetha Halwa", rts['meetha']
+        elif fri_nth in (2, 4):
+            return "Namkeen Halwa", rts['namkeen']
+        return "Meetha Halwa", rts['meetha']
+
     def refresh_mdm_grid(self):
         self.mdm_grid_box.clear_widgets(); self.mdm_fields = {}; dynamic_inputs = []
         is_mob = (kivy_platform != 'win')
-        m_name = self.mdm_month_spinner.text; y_val = int(self.mdm_year_spinner.text)
-        
+        m_name = self.mdm_month_spinner.text.strip(); y_val = int(self.mdm_year_spinner.text)
+        current_period = f"{m_name}-{y_val}".replace(' ', '').lower()
+
         months_days = {'January':31, 'February':29 if (y_val%4==0 and (y_val%100!=0 or y_val%400==0)) else 28, 'March':31, 'April':30, 'May':31, 'June':30, 'July':31, 'August':31, 'September':30, 'October':31, 'November':30, 'December':31}
         total_days = months_days.get(m_name, 31)
         months_num = {'January':1, 'February':2, 'March':3, 'April':4, 'May':5, 'June':6, 'July':7, 'August':8, 'September':9, 'October':10, 'November':11, 'December':12}
         m_num = months_num[m_name]
-        
+
+        saved_day_map = {}
+        mdm_db_path = os.path.join(DATA_DIR, 'MDM_Database.xlsx') if os.path.exists(os.path.join(DATA_DIR, 'MDM_Database.xlsx')) else 'MDM_Database.xlsx'
+        if os.path.exists(mdm_db_path):
+            try:
+                df_ex = pd.read_excel(mdm_db_path, dtype=str)
+                for _, rx in df_ex.iterrows():
+                    if str(rx.get('Month-Year', '')).strip().replace(' ', '').lower() == current_period:
+                        dk = str(rx.get('Date', '')).strip().split('.')[0].strip()
+                        if not dk:
+                            continue
+                        new_tp = int(float(str(rx.get('Total Present', 0)).strip() or 0))
+                        if dk in saved_day_map:
+                            old_tp = int(float(str(saved_day_map[dk].get('Total Present', 0)).strip() or 0))
+                            if old_tp > 0 and new_tp == 0:
+                                continue
+                        saved_day_map[dk] = dict(rx)
+            except Exception:
+                pass
+
         scroll = ScrollView(do_scroll_x=True, do_scroll_y=True)
         grid = GridLayout(cols=11, spacing=(dp(4), dp(6)) if is_mob else (4, 6), size_hint_x=None if is_mob else 1, size_hint_y=None, padding=5)
         grid.bind(minimum_height=grid.setter('height'))
-        
-        col_w_mdm = [dp(80), dp(145), dp(75), dp(75), dp(75), dp(75), dp(75), dp(75), dp(80), dp(80), dp(85)] if is_mob else [75, 130, 65, 65, 65, 65, 65, 65, 70, 70, 80]
+
+        col_w_mdm = [dp(80), dp(155), dp(75), dp(75), dp(75), dp(75), dp(75), dp(80), dp(80), dp(80), dp(85)] if is_mob else [75, 140, 65, 65, 65, 65, 65, 70, 70, 70, 80]
         if is_mob:
             grid.width = sum(col_w_mdm)
         grid.cols_minimum = {i: col_w_mdm[i] for i in range(11)}
 
-        headers = ['DATE/DAY', 'MDM MENU\nCHART', 'TOTAL\nPRES', 'MDM\nOPTED', 'HAND\nWASH', 'WEDS\nMILK', 'MON\nFRUITS', 'SUPPL\nRCVD', 'WHEAT\n(KG)', 'RICE\n(KG)', 'CONV\nCOST']
+        headers = ['DATE/DAY', 'MDM MENU\nCHART', 'TOTAL\nPRES', 'MDM\nOPTED', 'HAND\nWASH', 'WEDS\nMILK', 'MON/TUE\nFRUITS', 'FRI/SAT\nHALWA', 'WHEAT\n(KG)', 'RICE\n(KG)', 'CONV\nCOST']
         for i, h in enumerate(headers):
             lbl_h = Label(text=h, bold=True, color=(0,0,0,1), size_hint_x=None if is_mob else 1, width=col_w_mdm[i], size_hint_y=None, height=dp(48) if is_mob else 45, font_size=sp(11.5) if is_mob else 11, halign='center', valign='middle')
             lbl_h.bind(size=lbl_h.setter('text_size'))
             grid.add_widget(lbl_h)
-            
-        menu_chart_map = {0: 'Roti + Veg + Fruits', 1: 'Rice + Daal', 2: 'Tahri + Milk', 3: 'Roti + Veg', 4: 'Tahri', 5: 'Rice + Daal'}
+
+        menu_chart_map = {0: 'Roti + Veg + Fruits', 1: 'Rice + Daal', 2: 'Tahri + Milk', 3: 'Roti + Veg', 4: 'Tahri + Halwa', 5: 'Rice + Daal'}
         self.t_pres_list, self.m_opt_list, self.h_wash_list, self.fruits_list, self.suppl_list = [], [], [], [], []
         self.wheat_list, self.rice_list, self.cost_list = [], [], []
         row_h_mdm = dp(42) if is_mob else 38
 
         for d in range(1, total_days + 1):
             from datetime import datetime
-            try: dt_obj = datetime(y_val, m_num, d); day_name = dt_obj.strftime('%A'); w_day = dt_obj.weekday()
-            except: day_name = "Sunday"; w_day = 6
+            try:
+                dt_obj = datetime(y_val, m_num, d); day_name = dt_obj.strftime('%A'); w_day = dt_obj.weekday()
+            except Exception:
+                day_name = "Sunday"; w_day = 6
+
             if w_day == 6:
                 grid.add_widget(Label(text=f"{d} (Sun)", color=(0.8,0.1,0.1,1), size_hint_x=None if is_mob else 1, width=col_w_mdm[0], size_hint_y=None, height=row_h_mdm, font_size=sp(12) if is_mob else 11, bold=True))
                 grid.add_widget(Label(text='SUNDAY - CLOSED', color=(0.4,0.4,0.4,1), size_hint_x=None if is_mob else 1, width=col_w_mdm[1], size_hint_y=None, height=row_h_mdm, font_size=sp(12) if is_mob else 14, bold=True))
-                for i in range(2, 11): grid.add_widget(Label(text='---', color=(0.7,0.7,0.7,1), size_hint_x=None if is_mob else 1, width=col_w_mdm[i], size_hint_y=None, height=row_h_mdm))
+                for i in range(2, 11):
+                    grid.add_widget(Label(text='---', color=(0.7,0.7,0.7,1), size_hint_x=None if is_mob else 1, width=col_w_mdm[i], size_hint_y=None, height=row_h_mdm))
                 continue
-            
+            ref_fri_day = d if w_day == 4 else (d - 1 if w_day == 5 else 0)
+            is_halwa_eligible = (w_day in (4, 5) and ref_fri_day >= 1 and self._is_nutrient_halwa_period(y_val, m_num, ref_fri_day))
+            h_type_lbl, _ = self._get_friday_halwa_info(ref_fri_day) if is_halwa_eligible else ("", 0.0)
+            menu_txt = f"Tahri + {h_type_lbl.split()[0]}" if (w_day == 4 and is_halwa_eligible) else menu_chart_map.get(w_day, 'Special Meal')
+
             grid.add_widget(Label(text=f"{d} ({day_name[:3]})", color=(0,0,0,1), size_hint_x=None if is_mob else 1, width=col_w_mdm[0], size_hint_y=None, height=row_h_mdm, font_size=sp(12) if is_mob else 11, bold=True))
-            lbl_menu = Label(text=menu_chart_map.get(w_day, 'Special Meal'), color=(0.02, 0.3, 0.6, 1), size_hint_x=None if is_mob else 1, width=col_w_mdm[1], size_hint_y=None, height=row_h_mdm, font_size=sp(11.5) if is_mob else 11, bold=True, halign='center', valign='middle')
+            lbl_menu = Label(text=menu_txt, color=(0.02, 0.3, 0.6, 1), size_hint_x=None if is_mob else 1, width=col_w_mdm[1], size_hint_y=None, height=row_h_mdm, font_size=sp(11) if is_mob else 10.5, bold=True, halign='center', valign='middle')
             lbl_menu.bind(size=lbl_menu.setter('text_size'))
             grid.add_widget(lbl_menu)
-            
-            t_pres = CustomText(text='0', size_hint_x=None if is_mob else 1, width=col_w_mdm[2], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
-            m_opt = CustomText(text='0', size_hint_x=None if is_mob else 1, width=col_w_mdm[3], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
-            h_wash = CustomText(text='0', size_hint_x=None if is_mob else 1, width=col_w_mdm[4], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
-            
-            if w_day==2:
-                milk_chk = CustomButton(text='YES', background_color=(0.7,0.1,0.1,1), size_hint_x=None if is_mob else 1, width=col_w_mdm[5], size_hint_y=None, height=row_h_mdm, font_size=sp(12) if is_mob else 11, bold=True)
+
+            s_rec = saved_day_map.get(str(d), {})
+            init_tp = str(s_rec.get('Total Present', '0')).split('.')[0].strip() or '0'
+            init_mo = str(s_rec.get('MDM Opted', '0')).strip() or '0'
+            if init_mo.endswith('.0'): init_mo = init_mo[:-2]
+            init_hw = str(s_rec.get('Hand Wash', '0')).split('.')[0].strip() or '0'
+
+            t_pres = CustomText(text=init_tp, size_hint_x=None if is_mob else 1, width=col_w_mdm[2], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
+            m_opt = CustomText(text=init_mo, size_hint_x=None if is_mob else 1, width=col_w_mdm[3], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
+            h_wash = CustomText(text=init_hw, size_hint_x=None if is_mob else 1, width=col_w_mdm[4], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
+
+            if w_day == 2:
+                mk_saved = str(s_rec.get('Milk Distributed', 'YES')).strip().upper()
+                mk_txt = mk_saved if mk_saved in ('YES', 'NO') else 'YES'
+                milk_chk = CustomButton(text=mk_txt, background_color=(0.05,0.5,0.1,1) if mk_txt=='YES' else (0.7,0.1,0.1,1), size_hint_x=None if is_mob else 1, width=col_w_mdm[5], size_hint_y=None, height=row_h_mdm, font_size=sp(12) if is_mob else 11, bold=True)
+                milk_chk.bind(on_press=lambda btn: [setattr(btn, 'text', 'YES' if btn.text=='NO' else 'NO'), setattr(btn, 'background_color', (0.05,0.5,0.1,1) if btn.text=='YES' else (0.7,0.1,0.1,1))])
             else:
                 milk_chk = Label(text='---', size_hint_x=None if is_mob else 1, width=col_w_mdm[5], size_hint_y=None, height=row_h_mdm)
-                
-            fruit_lbl = Label(text='70' if w_day==0 else '0', color=(0,0,0,1), bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[6], size_hint_y=None, height=row_h_mdm)
 
-            if w_day==3:
-                suppl_in = CustomText(text='0', size_hint_x=None if is_mob else 1, width=col_w_mdm[7], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
+            # सोमवार (0) और मंगलवार (1) दोनों के बॉक्स हमेशा खुले रहें और बदलाव पर नीचे कुल योग अपडेट करें
+            init_fr = str(s_rec.get('Fruit Distributed', '0')).split('.')[0].strip() or '0'
+            if w_day in (0, 1):
+                fruit_lbl = CustomText(text=init_fr, size_hint_x=None if is_mob else 1, width=col_w_mdm[6], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
+                fruit_lbl.bind(text=lambda ins, v: self.update_mdm_grand_totals())
+            else:
+                fruit_lbl = CustomText(text='---', disabled=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[6], size_hint_y=None, height=row_h_mdm, halign='center')
+
+            # शुक्रवार (4) और शनिवार (5) दोनों के बॉक्स हमेशा खुले रहें और बदलाव पर नीचे कुल योग अपडेट करें
+            init_sp = str(s_rec.get('Supplement Served', '0')).split('.')[0].strip() or '0'
+            if w_day == 4 and is_halwa_eligible and str(d) not in saved_day_map and init_mo.isdigit() and int(init_mo) > 0:
+                init_sp = init_mo
+
+            if is_halwa_eligible:
+                suppl_in = CustomText(text=init_sp, size_hint_x=None if is_mob else 1, width=col_w_mdm[7], size_hint_y=None, height=row_h_mdm, halign='center', only_digits=True, max_chars=4)
+                suppl_in.bind(text=lambda ins, v: self.update_mdm_grand_totals())
             else:
                 suppl_in = CustomText(text='---', disabled=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[7], size_hint_y=None, height=row_h_mdm, halign='center')
 
             wheat_lbl = Label(text='0.00', color=(0,0,0,1), bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[8], size_hint_y=None, height=row_h_mdm)
             rice_lbl = Label(text='0.00', color=(0,0,0,1), bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[9], size_hint_y=None, height=row_h_mdm)
             cost_lbl = Label(text='0.00', color=(0,0,0,1), bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[10], size_hint_y=None, height=row_h_mdm)
-            
-            if w_day == 2:
-                milk_chk.bind(on_press=lambda btn: [setattr(btn, 'text', 'YES' if btn.text=='NO' else 'NO'), setattr(btn, 'background_color', (0.05,0.5,0.1,1) if btn.text=='YES' else (0.7,0.1,0.1,1))])
 
-            def make_live_calc(tp=t_pres, mo=m_opt, hw=h_wash, sp=suppl_in, fl=fruit_lbl, wl=wheat_lbl, rl=rice_lbl, cl=cost_lbl, wd=w_day):
-                def calc_func(instance, value):
+            def make_live_calc(tp=t_pres, mo=m_opt, hw=h_wash, sp=suppl_in, fl=fruit_lbl, wl=wheat_lbl, rl=rice_lbl, cl=cost_lbl, wd=w_day, fri_h=is_halwa_eligible):
+                def calc_func(instance=None, value=None):
                     if tp.text.strip() == "0":
                         mo.text = "HOLIDAY"; hw.text = "0"; wl.text = "0.00"; rl.text = "0.00"; cl.text = "0.00"
-                        if hasattr(sp, 'text'): sp.text = "0"
+                        if fri_h and hasattr(sp, 'text'): sp.text = "0"
                         if wd == 0: fl.text = "0"
                         self.update_mdm_grand_totals(); return
                     if mo.text == "HOLIDAY": mo.text = "0"
                     try: count = int(mo.text.strip()) if mo.text.strip() else 0
-                    except: count = 0
-                    if wd == 0: fl.text = str(count)
+                    except Exception: count = 0
+                    if wd == 0 and instance in (tp, mo):
+                        fl.text = str(count)
+                    if fri_h and wd == 4 and hasattr(sp, 'text') and instance in (tp, mo):
+                        sp.text = str(count)
                     total_grain = (count * 100) / 1000.0
-                    if wd == 0 or wd == 3: wl.text = f"{total_grain:.2f}"; rl.text = "0.00"
-                    else: wl.text = "0.00"; rl.text = f"{total_grain:.2f}"
-                    cl.text = f"{(count * 6.78):.2f}"
+                    if wd == 0 or wd == 3:
+                        wl.text = f"{total_grain:.2f}"; rl.text = "0.00"
+                    else:
+                        wl.text = "0.00"; rl.text = f"{total_grain:.2f}"
+                    curr_rate = self._get_mdm_conversion_rate()
+                    cl.text = f"{(count * curr_rate):.2f}"
                     self.update_mdm_grand_totals()
                 return calc_func
-                
-            m_opt.bind(text=make_live_calc()); t_pres.bind(text=make_live_calc()); h_wash.bind(text=make_live_calc())
+
+            calc_fn = make_live_calc()
+            m_opt.bind(text=calc_fn); t_pres.bind(text=calc_fn); h_wash.bind(text=calc_fn)
+
             grid.add_widget(t_pres); grid.add_widget(m_opt); grid.add_widget(h_wash); grid.add_widget(milk_chk)
             grid.add_widget(fruit_lbl); grid.add_widget(suppl_in); grid.add_widget(wheat_lbl); grid.add_widget(rice_lbl); grid.add_widget(cost_lbl)
-            
-            dynamic_inputs.append(t_pres)
-            dynamic_inputs.append(m_opt)
-            dynamic_inputs.append(h_wash)
+
+            dynamic_inputs.extend([t_pres, m_opt, h_wash])
             if w_day == 2: dynamic_inputs.append(milk_chk)
-            if w_day == 3: dynamic_inputs.append(suppl_in)
-            
+            if w_day in (0, 1): dynamic_inputs.append(fruit_lbl)
+            if is_halwa_eligible: dynamic_inputs.append(suppl_in)
+
             self.mdm_fields[str(d)] = (t_pres, m_opt, h_wash, milk_chk, fruit_lbl, wheat_lbl, rice_lbl, cost_lbl, day_name, suppl_in)
             self.t_pres_list.append(t_pres); self.m_opt_list.append(m_opt); self.h_wash_list.append(h_wash)
             self.fruits_list.append(fruit_lbl); self.suppl_list.append(suppl_in)
             self.wheat_list.append(wheat_lbl); self.rice_list.append(rice_lbl); self.cost_list.append(cost_lbl)
-            
+            calc_fn()
+
         grid.add_widget(Label(text="TOTAL", color=(0.8,0.1,0.1,1), font_size=sp(12) if is_mob else 12, bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[0], size_hint_y=None, height=row_h_mdm))
         grid.add_widget(Label(text="Monthly Sum", color=(0,0,0,1), font_size=sp(11.5) if is_mob else 11, bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[1], size_hint_y=None, height=row_h_mdm))
         self.tot_pres_lbl = Label(text="0", color=(0,0,0,1), bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[2], size_hint_y=None, height=row_h_mdm)
@@ -7942,150 +8099,107 @@ class DashboardScreen(Screen):
         self.tot_rice_lbl = Label(text="0.00", color=(0,0,0,1), bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[9], size_hint_y=None, height=row_h_mdm)
         self.tot_cost_lbl = Label(text="0.00", color=(0.8,0.1,0.1,1), bold=True, size_hint_x=None if is_mob else 1, width=col_w_mdm[10], size_hint_y=None, height=row_h_mdm)
 
-        grid.add_widget(self.tot_fruit_lbl)
-        grid.add_widget(self.tot_suppl_lbl)
-        grid.add_widget(self.tot_wheat_lbl)
-        grid.add_widget(self.tot_rice_lbl)
-        grid.add_widget(self.tot_cost_lbl)
-        
+        grid.add_widget(self.tot_fruit_lbl); grid.add_widget(self.tot_suppl_lbl)
+        grid.add_widget(self.tot_wheat_lbl); grid.add_widget(self.tot_rice_lbl); grid.add_widget(self.tot_cost_lbl)
         scroll.add_widget(grid)
         self.mdm_grid_box.add_widget(scroll)
-        self.update_mdm_grand_totals()
-        
-        mdm_all_controls_chain = []
-        if not hasattr(self, 'current_mdm_sub_view_type'):
-            self.current_mdm_sub_view_type = 'daily'
-            
-        if self.current_mdm_sub_view_type == 'daily':
-            if hasattr(self, 'btn_daily_food'): mdm_all_controls_chain.append(self.btn_daily_food)
-            if hasattr(self, 'btn_bank_ledger'): mdm_all_controls_chain.append(self.btn_bank_ledger)
-            if hasattr(self, 'btn_ration_stock'): mdm_all_controls_chain.append(self.btn_ration_stock)
-            if hasattr(self, 'mdm_month_spinner'): mdm_all_controls_chain.append(self.mdm_month_spinner)
-            if hasattr(self, 'mdm_year_spinner'): mdm_all_controls_chain.append(self.mdm_year_spinner)
-            if hasattr(self, 'btn_print_m_food'): mdm_all_controls_chain.append(self.btn_print_m_food)
-            mdm_all_controls_chain.extend(dynamic_inputs)
-            if hasattr(self, 'btn_save_mdm'): mdm_all_controls_chain.append(self.btn_save_mdm)
-            if hasattr(self, 'btn_back_mdm'): mdm_all_controls_chain.append(self.btn_back_mdm)
-            
-        elif self.current_mdm_sub_view_type == 'ledger':
-            if hasattr(self, 'btn_daily_food'): mdm_all_controls_chain.append(self.btn_daily_food)
-            if hasattr(self, 'btn_bank_ledger'): mdm_all_controls_chain.append(self.btn_bank_ledger)
-            if hasattr(self, 'btn_ration_stock'): mdm_all_controls_chain.append(self.btn_ration_stock)
-            if hasattr(self, 'f_tx_type'): mdm_all_controls_chain.append(self.f_tx_type)
-            if hasattr(self, 'f_rec_date'): mdm_all_controls_chain.append(self.f_rec_date)
-            if hasattr(self, 'f_open_bal'): mdm_all_controls_chain.append(self.f_open_bal)
-            if hasattr(self, 'f_rec_amt'): mdm_all_controls_chain.append(self.f_rec_amt)
-            if hasattr(self, 'f_exp_date'): mdm_all_controls_chain.append(self.f_exp_date)
-            if hasattr(self, 'f_exp_amt'): mdm_all_controls_chain.append(self.f_exp_amt)
-            if hasattr(self, 'f_cheque'): mdm_all_controls_chain.append(self.f_cheque)
-            if hasattr(self, 'btn_print_m_ledg'): mdm_all_controls_chain.append(self.btn_print_m_ledg)
-            if hasattr(self, 'btn_print_a_ledg'): mdm_all_controls_chain.append(self.btn_print_a_ledg)
-            if hasattr(self, 'btn_save_tx'): mdm_all_controls_chain.append(self.btn_save_tx)
-            
-        elif self.current_mdm_sub_view_type == 'ration':
-            if hasattr(self, 'btn_daily_food'): mdm_all_controls_chain.append(self.btn_daily_food)
-            if hasattr(self, 'btn_bank_ledger'): mdm_all_controls_chain.append(self.btn_bank_ledger)
-            if hasattr(self, 'btn_ration_stock'): mdm_all_controls_chain.append(self.btn_ration_stock)
-            if hasattr(self, 'r_month'): mdm_all_controls_chain.append(self.r_month)
-            if hasattr(self, 'r_year'): mdm_all_controls_chain.append(self.r_year)
-            if hasattr(self, 'r_op_wheat'): mdm_all_controls_chain.append(self.r_op_wheat)
-            if hasattr(self, 'r_op_rice'): mdm_all_controls_chain.append(self.r_op_rice)
-            if hasattr(self, 'r_rec_wheat'): mdm_all_controls_chain.append(self.r_rec_wheat)
-            if hasattr(self, 'r_rec_rice'): mdm_all_controls_chain.append(self.r_rec_rice)
-            if hasattr(self, 'r_con_wheat'): mdm_all_controls_chain.append(self.r_con_wheat)
-            if hasattr(self, 'r_con_rice'): mdm_all_controls_chain.append(self.r_con_rice)
-            if hasattr(self, 'btn_save_rat'): mdm_all_controls_chain.append(self.btn_save_rat)
-            
-        self.mdm_seq = mdm_all_controls_chain
-        self.mdm_popup_focus_index = 0
 
-        def update_mdm_local_widget_colors():
-            for w in self.mdm_seq:
-                if hasattr(w, 'background_color'): w.background_color = (1, 1, 1, 1)
-                if hasattr(w, 'set_visual_focus'): w.set_visual_focus(False)
-                elif hasattr(w, 'state'): w.state = 'normal'
-                if ('Spinner' in str(type(w)) or 'CustomSpinner' in str(type(w))) and hasattr(w, 'dismiss'):
-                    w.dismiss(); w.is_open = False
-                    
-            if self.mdm_popup_focus_index < len(self.mdm_seq):
-                target_w = self.mdm_seq[self.mdm_popup_focus_index]
-                target_type = str(type(target_w))
-                if hasattr(target_w, 'set_visual_focus'): 
-                    target_w.set_visual_focus(True)
-                if 'CustomText' in target_type or 'TextInput' in target_type:
-                    target_w.background_color = (0.9, 1.0, 0.9, 1); target_w.focus = True
-                elif 'Button' in target_type or 'CustomButton' in target_type: 
-                    target_w.state = 'down'
-
-        def mdm_local_keyboard_hook(window_instance, key, scancode, codepoint, modifiers):
-            if self.current_view != 'mdm': return False
-            num_w = len(self.mdm_seq)
-            current_w = self.mdm_seq[self.mdm_popup_focus_index] if self.mdm_popup_focus_index < num_w else None
-            
-            if key in (273, 274, 275, 276):
-                if current_w and ('CustomSpinner' in str(type(current_w)) or 'Spinner' in str(type(current_w))):
-                    vals = current_w.values
-                    s_idx = vals.index(current_w.text) if current_w.text in vals else -1
-                    shift_val = -1 if key in (273, 276) else 1
-                    current_w.text = vals[(s_idx + shift_val) % len(vals)]
-                    return True
-                shift = -1 if key in (273, 276) else 1
-                self.mdm_popup_focus_index = (self.mdm_popup_focus_index + shift) % num_w
-                update_mdm_local_widget_colors(); return True
-                
-            elif key in (9, 13, 271):
-                # यदि यूज़र टॉप नेविगेशन बार के ३ मुख्य विकल्पों पर खड़े होकर Enter दबाता है, तो रीयल-टाइम व्यू मोड को स्विच करना
-                if key in (13, 271) and current_w:
-                    btn_txt = getattr(current_w, 'text', '').upper()
-                    if 'OPTION 1' in btn_txt:
-                        self.current_mdm_sub_view_type = 'daily'; self.switch_mdm_sub_view('daily'); return True
-                    elif 'OPTION 2' in btn_txt:
-                        self.current_mdm_sub_view_type = 'ledger'; self.switch_mdm_sub_view('ledger'); return True
-                    elif 'OPTION 3' in btn_txt:
-                        self.current_mdm_sub_view_type = 'ration'; self.switch_mdm_sub_view('ration'); return True
-                
-                if current_w and ('Button' in str(type(current_w)) or 'CustomButton' in str(type(current_w))):
-                    current_w.state = 'normal'
-                    if key in (13, 271): current_w.trigger_action(); return True
-                
-                shift = -1 if 'shift' in modifiers else 1
-                self.mdm_popup_focus_index = (self.mdm_popup_focus_index + shift) % num_w
-                update_mdm_local_widget_colors(); return True
-            return False
-
-        from kivy.core.window import Window
-        Window.bind(on_key_down=mdm_local_keyboard_hook)
-        from kivy.clock import Clock
-        Clock.schedule_once(lambda dt: update_mdm_local_widget_colors(), 0.05)
+        for d_chk in sorted(int(k) for k in self.mdm_fields.keys() if str(k).isdigit()):
+            tp_c, mo_c, hw_c, mk_c, fl_c, wl_c, rl_c, cl_c, dy_c, sp_c = self.mdm_fields[str(d_chk)]
+            next_k = str(d_chk + 1)
+            if dy_c == 'Monday' and next_k in self.mdm_fields:
+                tp_n, mo_n, hw_n, mk_n, fl_n, wl_n, rl_n, cl_n, dy_n, sp_n = self.mdm_fields[next_k]
+                if tp_c.text.strip() == '0' and mo_n.text.strip().isdigit() and int(mo_n.text.strip()) > 0 and next_k not in saved_day_map:
+                    fl_n.text = mo_n.text.strip()
+            elif dy_c == 'Friday' and self._is_nutrient_halwa_period(y_val, m_num, d_chk) and next_k in self.mdm_fields:
+                tp_n, mo_n, hw_n, mk_n, fl_n, wl_n, rl_n, cl_n, dy_n, sp_n = self.mdm_fields[next_k]
+                if tp_c.text.strip() == '0' and mo_n.text.strip().isdigit() and int(mo_n.text.strip()) > 0 and next_k not in saved_day_map:
+                    sp_n.text = mo_n.text.strip()
 
         self.update_mdm_grand_totals()
 
     def update_mdm_grand_totals(self):
         try:
-            self.tot_pres_lbl.text = str(sum(int(x.text.strip()) for x in self.t_pres_list if x.text.strip() and x.text != "HOLIDAY"))
-            self.tot_opt_lbl.text = str(sum(int(x.text.strip()) for x in self.m_opt_list if x.text.strip() and x.text != "HOLIDAY"))
-            self.tot_wash_lbl.text = str(sum(int(x.text.strip()) for x in self.h_wash_list if x.text.strip() and x.text != "HOLIDAY"))
-            self.tot_suppl_lbl.text = str(sum(int(x.text.strip()) for x in self.suppl_list if hasattr(x, 'text') and x.text.strip() and x.text != "---" and x.text != "HOLIDAY"))
-            self.tot_fruit_lbl.text = str(sum(int(x.text.strip()) for x in self.fruits_list if x.text.strip() and x.text != "HOLIDAY"))
-            self.tot_wheat_lbl.text = f"{sum(float(x.text.strip()) for x in self.wheat_list if x.text.strip() and x.text != 'HOLIDAY'):.2f}"
-            self.tot_rice_lbl.text = f"{sum(float(x.text.strip()) for x in self.rice_list if x.text.strip() and x.text != 'HOLIDAY'):.2f}"
-            self.tot_cost_lbl.text = f"Rs.{sum(float(x.text.strip()) for x in self.cost_list if x.text.strip() and x.text != 'HOLIDAY'):.2f}"
-        except: pass
+            if not hasattr(self, 'tot_pres_lbl'):
+                return
+            self.tot_pres_lbl.text = str(sum(int(x.text.strip()) for x in self.t_pres_list if hasattr(x, 'text') and x.text.strip().isdigit()))
+            self.tot_opt_lbl.text = str(sum(int(x.text.strip()) for x in self.m_opt_list if hasattr(x, 'text') and x.text.strip().isdigit()))
+            self.tot_wash_lbl.text = str(sum(int(x.text.strip()) for x in self.h_wash_list if hasattr(x, 'text') and x.text.strip().isdigit()))
+            self.tot_suppl_lbl.text = str(sum(int(x.text.strip()) for x in self.suppl_list if hasattr(x, 'text') and x.text.strip().isdigit()))
+            self.tot_fruit_lbl.text = str(sum(int(x.text.strip()) for x in self.fruits_list if hasattr(x, 'text') and x.text.strip().isdigit()))
+            self.tot_wheat_lbl.text = f"{sum(float(x.text.strip()) for x in self.wheat_list if x.text.strip() not in ['', 'HOLIDAY']):.2f}"
+            self.tot_rice_lbl.text = f"{sum(float(x.text.strip()) for x in self.rice_list if x.text.strip() not in ['', 'HOLIDAY']):.2f}"
+            self.tot_cost_lbl.text = f"Rs.{sum(float(x.text.strip()) for x in self.cost_list if x.text.strip() not in ['', 'HOLIDAY']):.2f}"
+        except Exception:
+            pass
 
     def save_mdm_data(self, instance):
-        if not self.mdm_fields: return
-        m_name = self.mdm_month_spinner.text; y_name = self.mdm_year_spinner.text; mdm_records = []
+        if not self.mdm_fields:
+            return
+        import time
+        now_ts = time.time()
+        if now_ts - getattr(self, '_last_mdm_save_ts', 0) < 2.0:
+            return
+        self._last_mdm_save_ts = now_ts
+
+        m_name = self.mdm_month_spinner.text.strip()
+        y_val = int(self.mdm_year_spinner.text.strip())
+        full_period = f"{m_name}-{y_val}"
+        months_num = {'January':1, 'February':2, 'March':3, 'April':4, 'May':5, 'June':6, 'July':7, 'August':8, 'September':9, 'October':10, 'November':11, 'December':12}
+        m_num = months_num[m_name]
+
+        mdm_records = []
         for d, (tp, mo, hw, mk, fl, wl, rl, cl, dy, sp) in self.mdm_fields.items():
-            if dy == "Sunday": continue
+            if dy == "Sunday":
+                continue
+            d_int = int(d)
             m_text = mk.text if hasattr(mk, 'text') else "NO"
-            mdm_records.append({'Month-Year': f"{m_name}-{y_name}", 'Date': d, 'Day': dy, 'Total Present': tp.text, 'MDM Opted': mo.text, 'Hand Wash': hw.text, 'Milk Distributed': m_text, 'Fruit Distributed': fl.text, 'Wheat_KG': wl.text, 'Rice_KG': rl.text, 'Conversion Cost': cl.text.replace('Rs.', '')})
+            fr_cnt = fl.text.strip() if (hasattr(fl, 'text') and fl.text.strip().isdigit()) else "0"
+            sp_cnt = int(sp.text.strip()) if (hasattr(sp, 'text') and sp.text.strip().isdigit()) else 0
+
+            ref_fri_d = d_int if dy == "Friday" else (d_int - 1 if dy == "Saturday" else 0)
+            is_fri_h = (dy in ("Friday", "Saturday") and ref_fri_d >= 1 and sp_cnt > 0 and self._is_nutrient_halwa_period(y_val, m_num, ref_fri_d))
+            h_type, h_rate = self._get_friday_halwa_info(ref_fri_d) if is_fri_h else ("---", 0.0)
+            h_cost = round(sp_cnt * h_rate, 2) if is_fri_h else 0.0
+
+            mdm_records.append({
+                'Month-Year': full_period,
+                'Date': str(d),
+                'Day': dy,
+                'Total Present': tp.text.strip(),
+                'MDM Opted': mo.text.strip(),
+                'Hand Wash': hw.text.strip(),
+                'Milk Distributed': m_text,
+                'Fruit Distributed': fr_cnt,
+                'Supplement Served': str(sp_cnt),
+                'Halwa Type': h_type,
+                'Halwa Rate': f"{h_rate:.2f}",
+                'Halwa Cost': f"{h_cost:.2f}",
+                'Wheat_KG': wl.text.strip(),
+                'Rice_KG': rl.text.strip(),
+                'Conversion Cost': cl.text.replace('Rs.', '').strip()
+            })
+
         try:
-            mdm_file = 'MDM_Database.xlsx'; new_df = pd.DataFrame(mdm_records)
-            if not os.path.exists(mdm_file): new_df.to_excel(mdm_file, index=False)
-            else: pd.concat([pd.read_excel(mdm_file), new_df], ignore_index=True).to_excel(mdm_file, index=False)
-            self.popup('Success', f'MDM Register saved successfully!'); self.show_welcome()
-        except Exception as e: self.popup('Storage Error', str(e))
-    
+            mdm_file = 'MDM_Database.xlsx'
+            new_df = pd.DataFrame(mdm_records)
+            if not os.path.exists(mdm_file):
+                new_df.to_excel(mdm_file, index=False)
+            else:
+                old_df = pd.read_excel(mdm_file, dtype=str)
+                kept_rows = [
+                    dict(ro) for _, ro in old_df.iterrows()
+                    if str(ro.get('Month-Year', '')).strip().replace(' ', '').lower() not in ('', 'nan', 'none', full_period.replace(' ', '').lower())
+                ]
+                final_df = pd.concat([pd.DataFrame(kept_rows, columns=list(new_df.columns)), new_df], ignore_index=True)
+                final_df = final_df.drop_duplicates(subset=['Month-Year', 'Date'], keep='last')
+                final_df.to_excel(mdm_file, index=False)
+
+            self.popup('Success', f'MDM Register ({full_period}) saved cleanly with 15 columns (No Duplicates)!')
+            self.show_welcome(force_reload=True)
+        except Exception as e:
+            self.popup('Storage Error', f"Close Excel file if open! Error: {str(e)}")
+
     # 🍱 📷 [AI MDM REGISTER SCANNER]: MDM पंजिका के फोटो से दैनिक संख्या ऑटो-फ़ीड करना
     def open_mdm_register_scanner_popup(self, instance=None):
         if not getattr(self, 'mdm_fields', None):
@@ -14327,11 +14441,16 @@ class DashboardScreen(Screen):
                 except Exception: pass
             filtered_df = pd.DataFrame(filtered_rows)
             
-            # ✨ [गुणा लागत गणना फ़ॉर्मूला इंजन Lock]
-            calc_total_conv_cost = total_mdm_served * 6.78
-            calc_total_fruit_cost = total_fruits_served * 4.00
-            calc_total_suppl_cost = total_suppl_served * 5.00
-            
+            # ✨ [गुणा लागत गणना फ़ॉर्मूला इंजन Lock - Dynamic Rates]
+            all_r = self._get_mdm_all_rates()
+            calc_total_conv_cost = total_mdm_served * all_r['conv']
+            calc_total_fruit_cost = total_fruits_served * all_r['fruit']
+            calc_total_suppl_cost = sum(
+                float(str(rw.get('Halwa Cost', 0)).strip() or 0) for rw in working_rows
+            )
+            if calc_total_suppl_cost == 0 and total_suppl_served > 0:
+                calc_total_suppl_cost = total_suppl_served * all_r['meetha']
+
             out_pdf_name = f"MDM_Monthly_MPR_{m_name}_{y_name}.pdf"
             doc_pdf = SimpleDocTemplate(out_pdf_name, pagesize=landscape(A4), rightMargin=15, leftMargin=15, topMargin=15, bottomMargin=15)
             pdf_story = []
@@ -14456,6 +14575,549 @@ class DashboardScreen(Screen):
             open_file_cross_platform(out_pdf_name)
         except Exception as ex: self.popup('Print Error', f"MPR PDF Compilation Failed: {str(ex)}")
 
+# 📋 🏛️ [BRC OFFICE MONTHLY MDM REPORT: EDITABLE PREVIEW + ATTRACTIVE PDF]
+    def open_brc_mdm_report_preview_popup(self):
+        is_mob = (kivy_platform != 'win')
+        m_name = self.mdm_month_spinner.text.strip()
+        y_val = int(self.mdm_year_spinner.text.strip())
+        target_period = f"{m_name}-{y_val}".lower()
+
+        months_num = {'January':1, 'February':2, 'March':3, 'April':4, 'May':5, 'June':6, 'July':7, 'August':8, 'September':9, 'October':10, 'November':11, 'December':12}
+        m_num = months_num[m_name]
+
+        # 1. MDM_Database.xlsx से चुने गए माह-साल का डेटा निकालें
+        filtered_rows = []
+        if os.path.exists('MDM_Database.xlsx'):
+            try:
+                df_m = pd.read_excel('MDM_Database.xlsx', dtype=str)
+                seen_dates = set()
+                for _, r_m in df_m.iterrows():
+                    if str(r_m.get('Month-Year', '')).strip().lower() == target_period:
+                        d_k = str(r_m.get('Date', '')).strip().split('.')[0].strip()
+                        if d_k and d_k not in seen_dates:
+                            seen_dates.add(d_k)
+                            filtered_rows.append(dict(r_m))
+            except Exception:
+                pass
+
+        # तारीख के अनुसार क्रमबद्ध करें
+        filtered_rows.sort(key=lambda x: int(str(x.get('Date', '0')).split('.')[0].strip() or 0))
+
+        working_rows = [
+            r for r in filtered_rows
+            if str(r.get('MDM Opted', '')).strip().upper() not in ['', '0', 'NAN', 'NONE', 'HOLIDAY']
+        ]
+
+        all_r = self._get_mdm_all_rates()
+        tot_days = len(working_rows)
+        tot_beneficiaries = sum(int(float(str(r.get('MDM Opted', 0)).strip() or 0)) for r in working_rows)
+        tot_fruits = sum(int(float(str(r.get('Fruit Distributed', 0)).strip() or 0)) for r in working_rows)
+        tot_conv_cost = sum(float(str(r.get('Conversion Cost', 0)).strip() or 0) for r in working_rows)
+        tot_wheat = sum(float(str(r.get('Wheat_KG', 0)).strip() or 0) for r in working_rows)
+        tot_rice = sum(float(str(r.get('Rice_KG', 0)).strip() or 0) for r in working_rows)
+
+        # शुक्रवार (या शुक्रवार को अवकाश होने पर शनिवार) की Halwa तिथियाँ व गणना निकालें
+        halwa_entries = []
+        for r in working_rows:
+            d_int = int(str(r.get('Date', '0')).split('.')[0].strip() or 0)
+            dy_str = str(r.get('Day', '')).strip()
+            sp_cnt = int(float(str(r.get('Supplement Served', 0)).strip() or 0))
+            ref_fri_d = d_int if dy_str == 'Friday' else (d_int - 1 if dy_str == 'Saturday' else 0)
+
+            if dy_str in ('Friday', 'Saturday') and ref_fri_d >= 1 and self._is_nutrient_halwa_period(y_val, m_num, ref_fri_d):
+                if dy_str == 'Saturday' and sp_cnt <= 0:
+                    continue
+                h_type, h_rate = self._get_friday_halwa_info(ref_fri_d)
+                if sp_cnt <= 0:
+                    sp_cnt = int(float(str(r.get('MDM Opted', 0)).strip() or 0))
+                halwa_entries.append({
+                    'date': f"{d_int:02d}-{m_num:02d}-{y_val}",
+                    'count': str(sp_cnt),
+                    'type': 'Meetha Halwa' if 'Meetha' in h_type else 'Namkeen Halwa',
+                    'rate': f"{h_rate:.2f}".rstrip('0').rstrip('.'),
+                    'amount': f"{sp_cnt * h_rate:.2f}"
+                })
+
+        # 2. Cook_Members_Database.xlsx से रसोइयों की सूची निकालें
+        cook_entries = []
+        if os.path.exists('Cook_Members_Database.xlsx'):
+            try:
+                df_c = pd.read_excel('Cook_Members_Database.xlsx', dtype=str)
+                seen_cooks = set()
+                for _, rc in df_c.iterrows():
+                    cn = str(rc.get('Cook Name', '')).strip().upper()
+                    if cn and cn not in ['NAN', 'NONE'] and cn not in seen_cooks:
+                        seen_cooks.add(cn)
+                        cook_entries.append({'name': cn, 'honorarium': '3000/-', 'remark': ''})
+            except Exception:
+                pass
+        if not cook_entries:
+            cook_entries = [{'name': '', 'honorarium': '3000/-', 'remark': ''} for _ in range(3)]
+
+        # 3. Editable Preview Popup बनाएं
+        pl = BoxLayout(orientation='vertical', padding=dp(12) if is_mob else 16, spacing=dp(8))
+        lbl_top = Label(
+            text=f"BRC Office Monthly MDM Report ({m_name} {y_val}) — Check & Edit Before Print:",
+            color=(1, 1, 0.7, 1),
+            bold=True,
+            font_size=sp(13) if is_mob else 13.5,
+            size_hint_y=None,
+            height=dp(28)
+        )
+        pl.add_widget(lbl_top)
+
+        sc = ScrollView(do_scroll_x=False, do_scroll_y=True)
+        form_box = BoxLayout(orientation='vertical', size_hint_y=None, spacing=dp(8), padding=dp(4))
+        form_box.bind(minimum_height=form_box.setter('height'))
+
+        summary_fields_cfg = [
+            ('tot_work_days', '1. Mah me Kul Karya Diwas (Working Days):', str(tot_days)),
+            ('tot_mdm_days', '2. Kul MDM Sanchalan ke Dino ki Sankhya:', str(tot_days)),
+            ('tot_benef', '3. Kul Labharthi (Total MDM Beneficiaries):', str(tot_beneficiaries)),
+            ('tot_fruits', f"4. Mah me Kul Fal Vitran (Fruits @ Rs.{all_r['fruit']:.2f}):", str(tot_fruits)),
+            ('fruit_cost', '   -> Kul Fal Vyay Dhanrashi (Rs.):', f"{tot_fruits * all_r['fruit']:.2f}"),
+            ('conv_cost', f"5. Mah me Vyay Conversion Cost (@ Rs.{all_r['conv']:.2f}):", f"{tot_conv_cost:.2f}"),
+            ('wheat_kg', '6. Mah me Upbhog Gehun / Wheat (KG):', f"{tot_wheat:.3f}"),
+            ('rice_kg', '7. Mah me Upbhog Chawal / Rice (KG):', f"{tot_rice:.3f}")
+        ]
+        summary_inputs = {}
+        for k_id, lbl_t, def_v in summary_fields_cfg:
+            rw = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(8))
+            lb = Label(text=lbl_t, color=(1, 1, 1, 1), bold=True, font_size=sp(12), size_hint_x=0.64, halign='left')
+            lb.bind(size=lb.setter('text_size'))
+            ti = CustomText(text=def_v, multiline=False, halign='center', size_hint_x=0.36)
+            rw.add_widget(lb); rw.add_widget(ti)
+            form_box.add_widget(rw)
+            summary_inputs[k_id] = ti
+
+        # Section B: Additional Nutrition (Halwa) Editable Rows
+        form_box.add_widget(Label(
+            text=f"--- ADDITIONAL NUTRITION (HALWA) (1st/3rd Fri: Meetha @{all_r['meetha']:.0f} | 2nd/4th Fri: Namkeen @{all_r['namkeen']:.0f}) ---",
+            color=(0.5, 1, 0.7, 1), bold=True, font_size=sp(11.5), size_hint_y=None, height=dp(26)
+        ))
+        halwa_widgets = []
+        for h_item in halwa_entries:
+            hr = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(4))
+            in_dt = CustomText(text=h_item['date'], size_hint_x=0.24, halign='center', multiline=False)
+            in_cnt = CustomText(text=h_item['count'], size_hint_x=0.18, halign='center', multiline=False)
+            sp_tp = CustomSpinner(text=h_item['type'], values=('Meetha Halwa', 'Namkeen Halwa'), size_hint_x=0.28)
+            in_rt = CustomText(text=h_item['rate'], size_hint_x=0.12, halign='center', multiline=False)
+            in_am = CustomText(text=h_item['amount'], size_hint_x=0.18, halign='center', multiline=False)
+
+            def _recalc_halwa_row(ins=None, val=None, c_w=in_cnt, t_w=sp_tp, r_w=in_rt, a_w=in_am):
+                if ins == t_w:
+                    r_now = self._get_mdm_all_rates()
+                    r_w.text = f"{r_now['meetha']:.2f}".rstrip('0').rstrip('.') if 'Meetha' in t_w.text else f"{r_now['namkeen']:.2f}".rstrip('0').rstrip('.')
+                try:
+                    a_w.text = f"{float(c_w.text.strip() or 0) * float(r_w.text.strip() or 0):.2f}"
+                except Exception:
+                    pass
+
+            in_cnt.bind(text=_recalc_halwa_row)
+            in_rt.bind(text=_recalc_halwa_row)
+            sp_tp.bind(text=_recalc_halwa_row)
+
+            hr.add_widget(in_dt); hr.add_widget(in_cnt); hr.add_widget(sp_tp); hr.add_widget(in_rt); hr.add_widget(in_am)
+            form_box.add_widget(hr)
+            halwa_widgets.append((in_dt, in_cnt, sp_tp, in_rt, in_am))
+
+        # Section C: Cook-cum-Helper Honorarium Editable Rows
+        form_box.add_widget(Label(text='--- RASOIYA (COOK-CUM-HELPER) HONORARIUM DETAILS ---', color=(1, 0.85, 0.5, 1), bold=True, font_size=sp(12), size_hint_y=None, height=dp(26)))
+        cook_widgets = []
+        for idx_c, c_item in enumerate(cook_entries, start=1):
+            cr = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(6))
+            lbl_sn = Label(text=f"{idx_c}.", color=(1, 1, 1, 1), bold=True, size_hint_x=0.08)
+            in_cn = CustomText(text=c_item['name'], hint_text='Cook Name', size_hint_x=0.44, multiline=False)
+            in_hm = CustomText(text=c_item['honorarium'], hint_text='3000/-', size_hint_x=0.22, halign='center', multiline=False)
+            in_rm = CustomText(text=c_item['remark'], hint_text='Abhiyukti / Remark', size_hint_x=0.26, multiline=False)
+            cr.add_widget(lbl_sn); cr.add_widget(in_cn); cr.add_widget(in_hm); cr.add_widget(in_rm)
+            form_box.add_widget(cr)
+            cook_widgets.append((in_cn, in_hm, in_rm))
+
+        sc.add_widget(form_box)
+        pl.add_widget(sc)
+
+        btn_bar = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(44))
+        btn_gen_pdf = Button(text='🖨️ PRINT BRC REPORT PDF', background_normal='', background_color=(0.05, 0.58, 0.25, 1), bold=True, font_size=sp(12.5))
+        btn_cls = Button(text='CLOSE', size_hint_x=0.35, background_normal='', background_color=(0.75, 0.15, 0.15, 1), bold=True, font_size=sp(12.5))
+        btn_bar.add_widget(btn_gen_pdf); btn_bar.add_widget(btn_cls)
+        pl.add_widget(btn_bar)
+        pop = Popup(
+            title=f'BRC Office Monthly MDM Statement ({m_name} {y_val})',
+            content=pl,
+            size_hint=(0.96, 0.90) if is_mob else (0.76, 0.88),
+            auto_dismiss=False,
+            background='',
+            background_color=(0.14, 0.14, 0.14, 0.98)
+        )
+        btn_cls.bind(on_press=pop.dismiss)
+
+        def _build_brc_report_pdf(x):
+            import tempfile
+            from kivy.core.text import Label as CoreLabel
+            from reportlab.lib.pagesizes import A4
+            from reportlab.platypus import SimpleDocTemplate, TableStyle, Table, Paragraph, Spacer, Image as RLImage
+            from reportlab.lib.styles import ParagraphStyle
+            from reportlab.lib import colors
+
+            temp_pngs_created = []
+
+            def _hi_img(hindi_text, font_px=26, color_rgba=(0, 0, 0, 1), is_bold=True, align_mode='CENTER', max_w_pt=540):
+                import tempfile
+                from reportlab.platypus import Image as RLImage
+                tmp_png = tempfile.NamedTemporaryFile(delete=False, suffix='.png').name
+                temp_pngs_created.append(tmp_png)
+
+                txt_s = str(hindi_text)
+                r_c = int(color_rgba[0] * 255)
+                g_c = int(color_rgba[1] * 255)
+                b_c = int(color_rgba[2] * 255)
+
+                if kivy_platform == 'win':
+                    # Windows के असली Uniscribe / GDI इंजन से 100% सटीक देवनागरी रेंडरिंग
+                    import ctypes
+                    from ctypes import wintypes
+                    from PIL import Image as PILImage
+
+                    gdi32 = ctypes.windll.gdi32
+                    user32 = ctypes.windll.user32
+
+                    hdc_screen = user32.GetDC(0)
+                    hdc = gdi32.CreateCompatibleDC(hdc_screen)
+
+                    hfont = gdi32.CreateFontW(
+                        -int(font_px * 1.35), 0, 0, 0,
+                        700 if is_bold else 400,
+                        0, 0, 0, 1, 0, 0, 5, 0, "Nirmala UI"
+                    )
+                    old_font = gdi32.SelectObject(hdc, hfont)
+
+                    rect = wintypes.RECT(0, 0, 2400, 300)
+                    user32.DrawTextW(hdc, txt_s, len(txt_s), ctypes.byref(rect), 0x00000400 | 0x00000020)  # DT_CALCRECT | DT_SINGLELINE
+                    w_px = max(rect.right + 12, 20)
+                    h_px = max(rect.bottom + 8, 20)
+
+                    class BITMAPINFOHEADER(ctypes.Structure):
+                        _fields_ = [
+                            ('biSize', wintypes.DWORD), ('biWidth', wintypes.LONG), ('biHeight', wintypes.LONG),
+                            ('biPlanes', wintypes.WORD), ('biBitCount', wintypes.WORD), ('biCompression', wintypes.DWORD),
+                            ('biSizeImage', wintypes.DWORD), ('biXPelsPerMeter', wintypes.LONG), ('biYPelsPerMeter', wintypes.LONG),
+                            ('biClrUsed', wintypes.DWORD), ('biClrImportant', wintypes.DWORD)
+                        ]
+
+                    bmi = BITMAPINFOHEADER()
+                    bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+                    bmi.biWidth = w_px
+                    bmi.biHeight = -h_px
+                    bmi.biPlanes = 1
+                    bmi.biBitCount = 32
+
+                    bits = ctypes.c_void_p()
+                    hbmp = gdi32.CreateDIBSection(hdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+                    old_bmp = gdi32.SelectObject(hdc, hbmp)
+
+                    # सफेद या गहरे बैकग्राउंड पर रेंडर करके पारदर्शी (Alpha) बनाना
+                    is_white_txt = (r_c > 200 and g_c > 200 and b_c > 200)
+                    bg_brush = gdi32.CreateSolidBrush(0x000000 if is_white_txt else 0xFFFFFF)
+                    fill_r = wintypes.RECT(0, 0, w_px, h_px)
+                    user32.FillRect(hdc, ctypes.byref(fill_r), bg_brush)
+                    gdi32.DeleteObject(bg_brush)
+
+                    gdi32.SetBkMode(hdc, 1)  # TRANSPARENT
+                    gdi32.SetTextColor(hdc, (b_c << 16) | (g_c << 8) | r_c)
+                    draw_r = wintypes.RECT(4, 2, w_px - 4, h_px - 2)
+                    user32.DrawTextW(hdc, txt_s, len(txt_s), ctypes.byref(draw_r), 0x00000020)
+
+                    raw_buf = ctypes.string_at(bits, w_px * h_px * 4)
+                    im = PILImage.frombuffer('RGBA', (w_px, h_px), raw_buf, 'raw', 'BGRA', 0, 1).copy()
+                    px = im.load()
+                    for y_i in range(h_px):
+                        for x_i in range(w_px):
+                            pr, pg, pb, _ = px[x_i, y_i]
+                            if is_white_txt:
+                                alpha = max(pr, pg, pb)
+                                px[x_i, y_i] = (255, 255, 255, alpha)
+                            else:
+                                alpha = 255 - min(pr, pg, pb)
+                                px[x_i, y_i] = (r_c, g_c, b_c, alpha)
+
+                    bbox = im.getbbox()
+                    if bbox:
+                        im = im.crop(bbox)
+                    im.save(tmp_png, 'PNG')
+
+                    gdi32.SelectObject(hdc, old_bmp)
+                    gdi32.DeleteObject(hbmp)
+                    gdi32.SelectObject(hdc, old_font)
+                    gdi32.DeleteObject(hfont)
+                    gdi32.DeleteDC(hdc)
+                    user32.ReleaseDC(0, hdc_screen)
+
+                    w_pt = im.width * 0.34
+                    h_pt = im.height * 0.34
+                else:
+                    # Android के लिए
+                    from kivy.core.text import Label as CoreLabel
+                    cl = CoreLabel(text=txt_s, font_size=font_px, bold=is_bold, color=color_rgba)
+                    cl.refresh()
+                    tex = cl.texture
+                    tex.save(tmp_png, flipped=False)
+                    aspect = tex.width / float(max(tex.height, 1))
+                    h_pt = font_px * 0.44
+                    w_pt = h_pt * aspect
+
+                if w_pt > max_w_pt:
+                    scale_f = max_w_pt / w_pt
+                    w_pt = max_w_pt
+                    h_pt = h_pt * scale_f
+                img = RLImage(tmp_png, width=w_pt, height=h_pt)
+                img.hAlign = align_mode
+                return img
+
+            def _eng_name_to_hindi(raw_nm):
+                s = str(raw_nm or '').strip()
+                if not s or s == '---':
+                    return '---'
+                # यदि पहले से हिंदी में लिखा है तो वैसा ही लौटाएं
+                if any('\u0900' <= ch <= '\u097F' for ch in s):
+                    return s
+
+                exact_map = {
+                    'MAYA DEVI': 'माया देवी',
+                    'OMWATI': 'ओमवती',
+                    'RAMSHRI': 'रामश्री',
+                    'RAM SHRI': 'रामश्री',
+                    'DEVI': 'देवी',
+                    'KUMARI': 'कुमारी',
+                    'SHRIMATI': 'श्रीमती',
+                    'SMT': 'श्रीमती'
+                }
+                u_s = ' '.join(s.upper().split())
+                if u_s in exact_map:
+                    return exact_map[u_s]
+
+                # सामान्य भारतीय नामों के लिए शब्द-दर-शब्द हिंदी लिप्यंतरण
+                words_out = []
+                for w in u_s.split():
+                    if w in exact_map:
+                        words_out.append(exact_map[w])
+                        continue
+                    w_low = w.lower()
+                    rules = [
+                        ('shri', 'श्री'), ('ksh', 'क्ष'), ('tra', 'त्र'), ('gya', 'ज्ञ'),
+                        ('bh', 'भ'), ('chh', 'छ'), ('ch', 'च'), ('dh', 'ध'), ('gh', 'घ'),
+                        ('jh', 'झ'), ('kh', 'ख'), ('ph', 'फ'), ('sh', 'श'), ('th', 'थ'),
+                        ('aa', 'आ'), ('ee', 'ई'), ('oo', 'ऊ'), ('ai', 'ऐ'), ('au', 'औ'),
+                        ('k', 'क'), ('g', 'ग'), ('j', 'ज'), ('t', 'त'), ('d', 'द'),
+                        ('n', 'न'), ('p', 'प'), ('b', 'ब'), ('m', 'म'), ('y', 'य'),
+                        ('r', 'र'), ('l', 'ल'), ('v', 'व'), ('w', 'व'), ('s', 'स'), ('h', 'ह')
+                    ]
+                    matras = {'a': '', 'i': 'ि', 'u': 'ु', 'e': 'े', 'o': 'ो'}
+                    res_w = ''
+                    idx = 0
+                    while idx < len(w_low):
+                        matched = False
+                        for pat, dev in rules:
+                            if w_low.startswith(pat, idx):
+                                res_w += dev
+                                idx += len(pat)
+                                if idx < len(w_low) and w_low[idx] in matras:
+                                    if idx + 1 < len(w_low) and w_low[idx:idx+2] == 'aa':
+                                        res_w += 'ा'; idx += 2
+                                    elif idx + 1 < len(w_low) and w_low[idx:idx+2] == 'ee':
+                                        res_w += 'ी'; idx += 2
+                                    elif idx + 1 < len(w_low) and w_low[idx:idx+2] == 'oo':
+                                        res_w += 'ू'; idx += 2
+                                    else:
+                                        res_w += matras[w_low[idx]]; idx += 1
+                                matched = True
+                                break
+                        if not matched:
+                            if idx == 0 and w_low[idx] in 'aeiou':
+                                init_v = {'a': 'अ', 'e': 'ए', 'i': 'इ', 'o': 'ओ', 'u': 'उ'}
+                                res_w += init_v[w_low[idx]]
+                            idx += 1
+                    if w_low.endswith('i') and res_w.endswith('ि'):
+                        res_w = res_w[:-1] + 'ी'
+                    words_out.append(res_w or w)
+                return ' '.join(words_out)
+
+            out_pdf = f"BRC_MDM_Labharthi_Soochna_{m_name}_{y_val}.pdf"
+            try:
+                doc = SimpleDocTemplate(out_pdf, pagesize=A4, rightMargin=22, leftMargin=22, topMargin=18, bottomMargin=18)
+                story = []
+
+                NAVY = colors.HexColor("#0A3663")
+                BROWN = colors.HexColor("#7A3E00")
+                LIGHT_BG = colors.HexColor("#F2F7FB")
+                GOLD_BG = colors.HexColor("#FFF8E7")
+
+                td_b = ParagraphStyle('Btdb', fontName='Helvetica-Bold', fontSize=10, leading=13, textColor=NAVY, alignment=1)
+                td_c = ParagraphStyle('Btdc', fontName='Helvetica', fontSize=9.5, leading=12, textColor=colors.black, alignment=1)
+
+                # विद्यालय शीर्षक
+                story.append(Spacer(1, 4))
+                story.append(_hi_img("प्राथमिक विद्यालय पनौटा, वज़ीरगंज (बदायूँ)", font_px=36, color_rgba=(0.04, 0.21, 0.39, 1), is_bold=True, align_mode='CENTER', max_w_pt=440))
+                story.append(Spacer(1, 2))
+                story.append(_hi_img(f"एम.डी.एम. मासिक लाभार्थी सूचना (बी.आर.सी. कार्यालय हेतु)  •  माह: {m_name.upper()} {y_val}", font_px=24, color_rgba=(0, 0, 0, 1), is_bold=True, align_mode='CENTER', max_w_pt=450))
+                story.append(Spacer(1, 10))
+
+                # भाग - अ: मासिक एम.डी.एम. लाभार्थी, कन्वर्जन कास्ट एवं खाद्यान्न विवरण
+                t1_hdr = Table([[_hi_img("भाग - अ : मासिक एम.डी.एम. लाभार्थी, कन्वर्जन कास्ट एवं खाद्यान्न सारांश", font_px=24, color_rgba=(1, 1, 1, 1), is_bold=True, align_mode='CENTER', max_w_pt=530)]], colWidths=[551], rowHeights=[22])
+                t1_hdr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,-1), NAVY), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('ALIGN', (0,0), (-1,-1), 'CENTER')]))
+                story.append(t1_hdr)
+
+                all_r = self._get_mdm_all_rates()
+                sum_rows = [
+                    [
+                        _hi_img("क्र.सं.", font_px=22, color_rgba=(1,1,1,1), max_w_pt=40),
+                        _hi_img("मद का विवरण", font_px=22, color_rgba=(1,1,1,1), max_w_pt=340),
+                        _hi_img("मासिक संख्या / धनराशि (₹)", font_px=22, color_rgba=(1,1,1,1), max_w_pt=130)
+                    ],
+                    [Paragraph("1", td_c), _hi_img("माह में कुल कार्य दिवस", font_px=22, is_bold=False, align_mode='LEFT', max_w_pt=345), _hi_img(f"{summary_inputs['tot_work_days'].text.strip()} दिवस", font_px=23, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=130)],
+                    [Paragraph("2", td_c), _hi_img("माह में कुल एम.डी.एम. संचालन के दिनों की संख्या", font_px=22, is_bold=False, align_mode='LEFT', max_w_pt=345), _hi_img(f"{summary_inputs['tot_mdm_days'].text.strip()} दिवस", font_px=23, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=130)],
+                    [Paragraph("3", td_c), _hi_img("कुल लाभार्थी (एम.डी.एम. भोजन करने वाले छात्र)", font_px=22, is_bold=False, align_mode='LEFT', max_w_pt=345), Paragraph(f"<b>{summary_inputs['tot_benef'].text.strip()}</b>", td_b)],
+                    [Paragraph("4", td_c), _hi_img(f"माह में कुल फल वितरण (@ ₹ {all_r['fruit']:.2f})  [कुल व्यय: ₹ {summary_inputs['fruit_cost'].text.strip()}]", font_px=22, is_bold=False, align_mode='LEFT', max_w_pt=350), Paragraph(f"<b>{summary_inputs['tot_fruits'].text.strip()}</b>", td_b)],
+                    [Paragraph("5", td_c), _hi_img(f"माह में व्यय कन्वर्जन कास्ट (@ ₹ {all_r['conv']:.2f} प्रति छात्र)", font_px=22, is_bold=False, align_mode='LEFT', max_w_pt=345), _hi_img(f"₹ {summary_inputs['conv_cost'].text.strip()}", font_px=23, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=130)],
+                    [Paragraph("6", td_c), _hi_img("माह में उपभोग गेहूँ (किलोग्राम में)", font_px=22, is_bold=False, align_mode='LEFT', max_w_pt=345), _hi_img(f"{summary_inputs['wheat_kg'].text.strip()} किग्रा", font_px=23, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=130)],
+                    [Paragraph("7", td_c), _hi_img("माह में उपभोग चावल (किलोग्राम में)", font_px=22, is_bold=False, align_mode='LEFT', max_w_pt=345), _hi_img(f"{summary_inputs['rice_kg'].text.strip()} किग्रा", font_px=23, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=130)]
+                ]
+                t_sum = Table(sum_rows, colWidths=[45, 366, 140])
+                t_sum.setStyle(TableStyle([
+                    ('GRID', (0,0), (-1,-1), 0.8, colors.HexColor("#4A4A4A")),
+                    ('BACKGROUND', (0,0), (-1,0), NAVY),
+                    ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, LIGHT_BG]),
+                    ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                    ('ALIGN', (0,0), (0,-1), 'CENTER'),
+                    ('ALIGN', (1,1), (1,-1), 'LEFT'),
+                    ('ALIGN', (2,0), (2,-1), 'CENTER'),
+                    ('LEFTPADDING', (1,1), (1,-1), 8),
+                    ('TOPPADDING', (0,0), (-1,-1), 5),
+                    ('BOTTOMPADDING', (0,0), (-1,-1), 5)
+                ]))
+                story.append(t_sum)
+                story.append(Spacer(1, 12))
+
+                # भाग - ब: माह में अतिरिक्त पोषण (हलवा) लाभार्थी विवरण
+                t2_hdr = Table([[_hi_img("भाग - ब : माह में अतिरिक्त पोषण (हलवा) लाभार्थी विवरण", font_px=24, color_rgba=(1, 1, 1, 1), is_bold=True, align_mode='CENTER', max_w_pt=530)]], colWidths=[551], rowHeights=[22])
+                t2_hdr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,-1), BROWN), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('ALIGN', (0,0), (-1,-1), 'CENTER')]))
+                story.append(t2_hdr)
+
+                h_rows = [[
+                    _hi_img("क्र.सं.", font_px=21, color_rgba=(1,1,1,1), max_w_pt=36),
+                    _hi_img("दिनांक", font_px=21, color_rgba=(1,1,1,1), max_w_pt=80),
+                    _hi_img("लाभार्थी संख्या", font_px=21, color_rgba=(1,1,1,1), max_w_pt=75),
+                    _hi_img("हलवा का प्रकार (मीठा / नमकीन)", font_px=21, color_rgba=(1,1,1,1), max_w_pt=165),
+                    _hi_img("दर (₹)", font_px=21, color_rgba=(1,1,1,1), max_w_pt=60),
+                    _hi_img("कुल धनराशि (₹)", font_px=21, color_rgba=(1,1,1,1), max_w_pt=95)
+                ]]
+
+                tot_h_cnt, tot_h_amt = 0, 0.0
+                for idx_h, (w_dt, w_cn, w_tp, w_rt, w_am) in enumerate(halwa_widgets, start=1):
+                    c_v = int(float(w_cn.text.strip() or 0))
+                    a_v = float(w_am.text.strip() or 0)
+                    tot_h_cnt += c_v
+                    tot_h_amt += a_v
+                    h_type_hi = "मीठा हलवा" if "Meetha" in w_tp.text else "नमकीन हलवा"
+                    h_rows.append([
+                        Paragraph(str(idx_h), td_c),
+                        Paragraph(w_dt.text.strip(), td_c),
+                        Paragraph(str(c_v), td_c),
+                        _hi_img(h_type_hi, font_px=21, is_bold=False, max_w_pt=160),
+                        _hi_img(f"₹ {w_rt.text.strip()}", font_px=21, is_bold=False, max_w_pt=60),
+                        _hi_img(f"₹ {a_v:.2f}", font_px=21, is_bold=False, max_w_pt=95)
+                    ])
+                    h_rows.append([
+                    Paragraph("", td_c),
+                    _hi_img("कुल योग", font_px=22, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=80),
+                    Paragraph(f"<b>{tot_h_cnt}</b>", td_b),
+                    _hi_img(f"प्रथम/तृतीय शुक्र @ ₹{all_r['meetha']:.0f} | द्वितीय/चतुर्थ @ ₹{all_r['namkeen']:.0f}", font_px=20, is_bold=False, max_w_pt=168),
+                    Paragraph("<b>---</b>", td_c),
+                    _hi_img(f"₹ {tot_h_amt:.2f}", font_px=22, color_rgba=(0.04, 0.21, 0.39, 1), max_w_pt=95)
+                ])
+                t_halwa = Table(h_rows, colWidths=[40, 90, 80, 176, 65, 100])
+                t_halwa.setStyle(TableStyle([
+                    ('GRID', (0,0), (-1,-1), 0.8, colors.HexColor("#4A4A4A")),
+                    ('BACKGROUND', (0,0), (-1,0), BROWN),
+                    ('BACKGROUND', (0,-1), (-1,-1), GOLD_BG),
+                    ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                    ('ALIGN', (0,0), (-1,-1), 'CENTER'),
+                    ('TOPPADDING', (0,0), (-1,-1), 5),
+                    ('BOTTOMPADDING', (0,0), (-1,-1), 5)
+                ]))
+                story.append(t_halwa)
+                story.append(Spacer(1, 12))
+
+                # भाग - स: रसोइया मानदेय विवरण
+                t3_hdr = Table([[_hi_img("भाग - स : रसोइया (कुक-कम-हेल्पर) मानदेय विवरण", font_px=24, color_rgba=(1, 1, 1, 1), is_bold=True, align_mode='CENTER', max_w_pt=530)]], colWidths=[551], rowHeights=[22])
+                t3_hdr.setStyle(TableStyle([('BACKGROUND', (0,0), (-1,-1), NAVY), ('VALIGN', (0,0), (-1,-1), 'MIDDLE'), ('ALIGN', (0,0), (-1,-1), 'CENTER')]))
+                story.append(t3_hdr)
+
+                c_rows = [[
+                    _hi_img("क्रमांक", font_px=21, color_rgba=(1,1,1,1), max_w_pt=65),
+                    _hi_img("रसोइया का नाम", font_px=21, color_rgba=(1,1,1,1), max_w_pt=220),
+                    _hi_img("मासिक मानदेय (₹)", font_px=21, color_rgba=(1,1,1,1), max_w_pt=110),
+                    _hi_img("अभियुक्ति", font_px=21, color_rgba=(1,1,1,1), max_w_pt=110)
+                ]]
+                for idx_k, (w_cn, w_hm, w_rm) in enumerate(cook_widgets, start=1):
+                    rm_txt = w_rm.text.strip()
+                    hm_txt = w_hm.text.strip() or "3000/-"
+                    cook_hi_name = _eng_name_to_hindi(w_cn.text.strip())
+                    c_rows.append([
+                        Paragraph(str(idx_k), td_c),
+                        _hi_img(cook_hi_name, font_px=23, color_rgba=(0.04, 0.21, 0.39, 1), is_bold=True, max_w_pt=220),
+                        _hi_img(f"₹ {hm_txt}", font_px=21, is_bold=False, max_w_pt=110),
+                        _hi_img(rm_txt, font_px=21, is_bold=False, max_w_pt=110) if rm_txt else Paragraph("", td_c)
+                    ])
+                t_cook = Table(c_rows, colWidths=[75, 236, 120, 120])
+                t_cook.setStyle(TableStyle([
+                    ('GRID', (0,0), (-1,-1), 0.8, colors.HexColor("#4A4A4A")),
+                    ('BACKGROUND', (0,0), (-1,0), NAVY),
+                    ('ROWBACKGROUNDS', (0,1), (-1,-1), [colors.white, LIGHT_BG]),
+                    ('VALIGN', (0,0), (-1,-1), 'MIDDLE'),
+                    ('ALIGN', (0,0), (-1,-1), 'LEFT'),
+                    ('TOPPADDING', (0,0), (-1,-1), 5),
+                    ('BOTTOMPADDING', (0,0), (-1,-1), 5)
+                ]))
+                story.append(t_cook)
+                story.append(Spacer(1, 28))
+
+                t_sig = Table([
+                    [Paragraph("________________________", td_c), Paragraph("________________________", td_c)],
+                    [_hi_img("हस्ताक्षर एम.डी.एम. प्रभारी", font_px=22, is_bold=True, max_w_pt=250), _hi_img("हस्ताक्षर व मुहर प्रधानाध्यापक", font_px=22, is_bold=True, max_w_pt=250)]
+                ], colWidths=[275.5, 275.5])
+                t_sig.setStyle(TableStyle([('ALIGN', (0,0), (-1,-1), 'CENTER'), ('VALIGN', (0,0), (-1,-1), 'MIDDLE')]))
+                story.append(t_sig)
+
+                def _draw_brc_bg(canvas, document):
+                    canvas.saveState()
+                    if os.path.exists(get_exe_safe_path("basic.png")):
+                        canvas.drawImage(get_exe_safe_path("basic.png"), 22, 785, width=42, height=40, mask='auto')
+                    logo_p = get_exe_safe_path("logo.png")
+                    if os.path.exists(logo_p):
+                        canvas.drawImage(logo_p, 530, 785, width=42, height=40, mask='auto')
+                        canvas.saveState(); canvas.setFillAlpha(0.04)
+                        canvas.drawImage(logo_p, 172, 296, width=250, height=250, mask='auto')
+                        canvas.restoreState()
+                    canvas.restoreState()
+
+                doc.build(story, onFirstPage=_draw_brc_bg)
+                pop.dismiss()
+                self.popup('BRC Report Ready', f"✅ बी.आर.सी. कार्यालय मासिक रिपोर्ट तैयार!\nसहेजी गई: {out_pdf}")
+                open_file_cross_platform(out_pdf)
+            except Exception as pe:
+                self.popup('Print Error', str(pe))
+            finally:
+                for tp in temp_pngs_created:
+                    try:
+                        if os.path.exists(tp):
+                            os.remove(tp)
+                    except Exception:
+                        pass
+
+        btn_gen_pdf.bind(on_press=_build_brc_report_pdf)
+        pop.open()
+      
     ### 🛠️ भाग 2: पूर्ण संरेखित एवं ग्रिड लाइन्स युक्त वित्तीय लेज़र इंजन (`generate_mdm_ledger_report_pdf`)
     def generate_mdm_ledger_report_pdf(self, is_annual=False):
         import os
