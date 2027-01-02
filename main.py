@@ -740,14 +740,14 @@ def _show_android_internal_pdf_viewer(pdf_path):
             page = renderer.openPage(i)
             w = max(page.getWidth() * 2, 800)
             h = max(page.getHeight() * 2, 1100)
-            bmp = Bitmap.createBitmap(w, h, BitmapConfig.ARGB_8888)
+            bmp = Bitmap.createBitmap(w, h, BitmapConfig.valueOf(JString("ARGB_8888")))
             bmp.eraseColor(-1)
             page.render(bmp, None, None, 1)
             page.close()
 
             img_out = os.path.join(DATA_DIR, f"pdf_prev_{i}.png")
             fos = FileOutputStream(img_out)
-            bmp.compress(CompressFormat.PNG, 95, fos)
+            bmp.compress(CompressFormat.valueOf(JString("PNG")), 95, fos)
             fos.close()
 
             im = Image(source=img_out, size_hint_y=None, height=dp(480), allow_stretch=True, keep_ratio=True)
@@ -1128,13 +1128,13 @@ def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=Tr
         fm = paint.getFontMetrics()
         h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
-        bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.ARGB_8888)
+        bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.valueOf(JString("ARGB_8888")))
         bmp.eraseColor(0)
         cvs = Canvas(bmp)
         cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
 
-        fos = FileOutputStream(JString(str(tmp_png)))
-        bmp.compress(CompressFormat.PNG, 100, fos)
+        fos = FileOutputStream(autoclass("java.io.File")(JString(str(tmp_png))))
+        bmp.compress(CompressFormat.valueOf(JString("PNG")), 100, fos)
         fos.close()
 
         w_pt = w_px * 0.34
@@ -15148,13 +15148,13 @@ class DashboardScreen(Screen):
                     fm = paint.getFontMetrics()
                     h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
-                    bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.ARGB_8888)
+                    bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.valueOf(JString("ARGB_8888")))
                     bmp.eraseColor(0)
                     cvs = Canvas(bmp)
                     cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
 
-                    fos = FileOutputStream(JString(str(tmp_png)))
-                    bmp.compress(CompressFormat.PNG, 100, fos)
+                    fos = FileOutputStream(autoclass("java.io.File")(JString(str(tmp_png))))
+                    bmp.compress(CompressFormat.valueOf(JString("PNG")), 100, fos)
                     fos.close()
 
                     w_pt = w_px * 0.34
