@@ -1106,36 +1106,46 @@ def render_hindi_pdf(hindi_text, font_px=24, color_rgba=(0, 0, 0, 1), is_bold=Tr
 
         w_pt = im.width * 0.34
         h_pt = im.height * 0.34
+    
     else:
+        import ctypes
         from jnius import autoclass
         JString = autoclass('java.lang.String')
         Paint = autoclass('android.graphics.Paint')
         Bitmap = autoclass('android.graphics.Bitmap')
         BitmapConfig = autoclass('android.graphics.Bitmap$Config')
         Canvas = autoclass('android.graphics.Canvas')
-        ColorAnd = autoclass('android.graphics.Color')
-        FileOutputStream = autoclass('java.io.FileOutputStream')
         CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+        ByteArrayOutputStream = autoclass('java.io.ByteArrayOutputStream')
 
         j_txt = JString(str(txt_s))
         paint = Paint()
         paint.setAntiAlias(True)
         paint.setFakeBoldText(bool(is_bold))
         paint.setTextSize(float(font_px * 1.4))
-        paint.setColor(ColorAnd.argb(255, int(r_c), int(g_c), int(b_c)))
+        argb_val = ctypes.c_int32((255 << 24) | (int(r_c) << 16) | (int(g_c) << 8) | int(b_c)).value
+        paint.setColor(argb_val)
 
         w_px = max(int(paint.measureText(j_txt)) + 16, 20)
         fm = paint.getFontMetrics()
         h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
-        bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.valueOf(JString("ARGB_8888")))
+        cfg_argb = BitmapConfig.valueOf(JString("ARGB_8888"))
+        fmt_png = CompressFormat.valueOf(JString("PNG"))
+
+        bmp = Bitmap.createBitmap(int(w_px), int(h_px), cfg_argb)
         bmp.eraseColor(0)
         cvs = Canvas(bmp)
         cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
 
-        fos = FileOutputStream(autoclass("java.io.File")(JString(str(tmp_png))))
-        bmp.compress(CompressFormat.valueOf(JString("PNG")), 100, fos)
-        fos.close()
+        baos = ByteArrayOutputStream()
+        bmp.compress(fmt_png, 100, baos)
+        png_bytes = bytes(baos.toByteArray())
+        baos.close()
+        bmp.recycle()
+
+        with open(tmp_png, 'wb') as f_png:
+            f_png.write(png_bytes)
 
         w_pt = w_px * 0.34
         h_pt = h_px * 0.34
@@ -15126,36 +15136,45 @@ class DashboardScreen(Screen):
                     h_pt = im.height * 0.34
                 
                 else:
-                    # 📱 Android JNI-Safe HarfBuzz/Canvas Hindi Renderer (बिना Static Field Reflection के)
+                    # 📱 Android 100% JNI-Safe Hindi Renderer (No Color/FileOutputStream Crash)
+                    import ctypes
                     from jnius import autoclass
                     JString = autoclass('java.lang.String')
                     Paint = autoclass('android.graphics.Paint')
                     Bitmap = autoclass('android.graphics.Bitmap')
                     BitmapConfig = autoclass('android.graphics.Bitmap$Config')
                     Canvas = autoclass('android.graphics.Canvas')
-                    ColorAnd = autoclass('android.graphics.Color')
-                    FileOutputStream = autoclass('java.io.FileOutputStream')
                     CompressFormat = autoclass('android.graphics.Bitmap$CompressFormat')
+                    ByteArrayOutputStream = autoclass('java.io.ByteArrayOutputStream')
 
                     j_txt = JString(str(txt_s))
                     paint = Paint()
                     paint.setAntiAlias(True)
                     paint.setFakeBoldText(bool(is_bold))
                     paint.setTextSize(float(font_px * 1.4))
-                    paint.setColor(ColorAnd.argb(255, int(r_c), int(g_c), int(b_c)))
+                    argb_val = ctypes.c_int32((255 << 24) | (int(r_c) << 16) | (int(g_c) << 8) | int(b_c)).value
+                    paint.setColor(argb_val)
 
                     w_px = max(int(paint.measureText(j_txt)) + 16, 20)
                     fm = paint.getFontMetrics()
                     h_px = max(int(fm.descent - fm.ascent) + 12, 20)
 
-                    bmp = Bitmap.createBitmap(int(w_px), int(h_px), BitmapConfig.valueOf(JString("ARGB_8888")))
+                    cfg_argb = BitmapConfig.valueOf(JString("ARGB_8888"))
+                    fmt_png = CompressFormat.valueOf(JString("PNG"))
+
+                    bmp = Bitmap.createBitmap(int(w_px), int(h_px), cfg_argb)
                     bmp.eraseColor(0)
                     cvs = Canvas(bmp)
                     cvs.drawText(j_txt, 8.0, float(-fm.ascent + 4.0), paint)
 
-                    fos = FileOutputStream(autoclass("java.io.File")(JString(str(tmp_png))))
-                    bmp.compress(CompressFormat.valueOf(JString("PNG")), 100, fos)
-                    fos.close()
+                    baos = ByteArrayOutputStream()
+                    bmp.compress(fmt_png, 100, baos)
+                    png_bytes = bytes(baos.toByteArray())
+                    baos.close()
+                    bmp.recycle()
+
+                    with open(tmp_png, 'wb') as f_png:
+                        f_png.write(png_bytes)
 
                     w_pt = w_px * 0.34
                     h_pt = h_px * 0.34
